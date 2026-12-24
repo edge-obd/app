@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A gauge whose ring ends in a wrench. Android keeps the middle 66 of 108 free of its own cutting. Made by a script, not by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeWidth="7.0" android:pathData="M70.11,73.89 A25.6,25.6 0 1 1 70.11,34.11">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="54" android:startY="24" android:endX="54" android:endY="84" android:type="linear"><item android:offset="0" android:color="#FFFFFFFF" /><item android:offset="0.46" android:color="#FFA9CBEA" /><item android:offset="0.52" android:color="#FF4A6F93" /><item android:offset="0.86" android:color="#FFDCEBFA" /><item android:offset="1" android:color="#FFFFFFFF" /></gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M80.36,67.20 A9.6,9.6 0 1 1 73.56,62.61 L68.73,69.76 L69.34,72.89 L72.40,74.96 L75.53,74.35 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="54" android:startY="24" android:endX="54" android:endY="84" android:type="linear"><item android:offset="0" android:color="#FFFFFFFF" /><item android:offset="0.46" android:color="#FFA9CBEA" /><item android:offset="0.52" android:color="#FF4A6F93" /><item android:offset="0.86" android:color="#FFDCEBFA" /><item android:offset="1" android:color="#FFFFFFFF" /></gradient>
+        </aapt:attr>
+    </path>
+    <path android:strokeColor="#FFFFB300" android:strokeWidth="7.0" android:pathData="M71.46,35.28 A25.6,25.6 0 0 1 75.71,40.43" />
+    <path android:strokeColor="#FFFF4B42" android:strokeWidth="7.0" android:pathData="M76.60,41.98 A25.6,25.6 0 0 1 79.04,48.68" />
+    <path android:fillColor="#3035B4FF" android:pathData="M43,48.4 L82,54 L43,59.6 Z" />
+    <path android:pathData="M43,50.6 L80,54 L43,57.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="54" android:startY="50.6" android:endX="54" android:endY="57.4" android:startColor="#FFEAFAFF" android:endColor="#FF35B4FF" android:type="linear" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FF0C1115" android:strokeColor="#FFCFE8FF" android:strokeWidth="1.8" android:pathData="M38.4,54 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
+</vector>

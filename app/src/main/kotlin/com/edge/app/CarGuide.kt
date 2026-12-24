@@ -1,0 +1,196 @@
+package com.edge.app
+
+import android.content.Context
+import com.edge.core.CarProfile
+import com.edge.core.Cars
+
+/** What a dial can show. */
+enum class Show { COOLANT, TRANSMISSION, BOOST, FUEL_RAIL, FUEL_TRIM, BATTERY, ENGINE_SPEED, GEAR, CONVERTER_SLIP, SPARK, INTAKE_AIR }
+
+/**
+ * What the app shows and says about one car: its limits, its dials and which parts to look at. How the car is asked is
+ * in its [CarProfile]. A new car needs one of each and nothing else.
+ */
+class CarGuide(
+    val car: CarProfile,
+    val limits: Limits,
+    /** Has a turbo, so boost is checked. */
+    val turbo: Boolean,
+    private val parts: Map<Sign, String>,
+    /** The car's own readings are known: transmission, converter slip and fuel rail target get their dials and checks. */
+    val ownReadings: Boolean = false,
+    /** Known steps of the automatic: trips say which gears were used. */
+    val gearbox: Gearbox? = null,
+    /** The dials, the most telling for this car and its known trouble. Always an even number, so each row is full. */
+    val dials: List<Show> = listOf(Show.COOLANT, Show.FUEL_TRIM, Show.BATTERY, if (turbo) Show.BOOST else Show.ENGINE_SPEED),
+    /** What the Readings page draws. */
+    val graphs: List<Graph> = Graphs.OTHER,
+) {
+    val gauges = Gauges(limits)
+
+    /** Where to look first. A hint and not a verdict: one sign can have many causes. */
+    fun partsFor(sign: Sign): String? = parts[sign]
+}
+
+/** What a trip can show that points at parts. */
+enum class Sign { COOLANT_HOT, COOLANT_COLD, TRANS_HOT, VOLTS_LOW, VOLTS_HIGH, LEAN, LEAN_AT_IDLE, LEAN_IN_BOOST, RICH, SHIFT_NOT_FOLLOWED, SHIFT_NOT_ASKED }
+
+/** Provisional limits. They are not proven for any of the cars. */
+class Limits(
+    val coolantCold: Double = 70.0,
+    val coolantOver: Double,
+    /** Yellow from here on, red from [coolantOver]. */
+    val coolantWatch: Double = coolantOver - 3,
+    val transCold: Double = 74.0,
+    val transWatch: Double = 96.0,
+    val transOver: Double = 105.0,
+    val voltsLow: Double = 12.4,
+    val voltsBad: Double = 10.0,
+    /** The highest charging voltage any of the factory manuals seen so far gives. */
+    val voltsHigh: Double = 15.1,
+    /** Either way from zero. Amber from 8 for long-term trim. The owner wanted more room before the red: 15, not 12. */
+    val trimWatch: Double = 8.0,
+    val trimOver: Double = 15.0,
+    /** Converter slip while it is to hold, rpm. The same figures as in the check of a finished trip. */
+    val slipWatch: Double = 100.0,
+    val slipOver: Double = 200.0,
+    /** Where a warm engine and transmission usually are. Not limits, see Expected.kt. */
+    val coolantUsual: ClosedFloatingPointRange<Double> = 82.0..102.0,
+    val transUsual: ClosedFloatingPointRange<Double> = 75.0..92.0,
+)
+
+object Guides {
+    /** Limits from the project's own documents. Parts from the project's failure playbook. */
+    val EDGE = CarGuide(
+        // MEASURED on 2026-12-23: warm coolant 82 to 84 °C driving, 93 to 100 standing.
+        Cars.EDGE, Limits(coolantOver = 108.0, coolantWatch = 102.0, coolantUsual = 82.0..98.0), turbo = true,
+        mapOf(
+            Sign.COOLANT_HOT to "coolant level first, engine cold (this engine is known for coolant leaking into the cylinders). Then thermostat, water pump, fans, radiator, grille shutters.",
+            Sign.COOLANT_COLD to "thermostat, it may stay open. Some cars got a cooler type, so compare with earlier trips.",
+            Sign.TRANS_HOT to "transmission fluid and its cooler, torque converter clutch.",
+            Sign.VOLTS_LOW to "battery, its cables and grounds, then alternator and belt.",
+            Sign.VOLTS_HIGH to "alternator and its control, battery sensor and grounds.",
+            Sign.LEAN_AT_IDLE to "intake hoses and gaskets, crankcase vent (PCV) hose, brake booster hose, purge valve.",
+            Sign.LEAN to "air leaks behind the throttle, low-pressure fuel pump, front O2 sensor.",
+            Sign.LEAN_IN_BOOST to "high-pressure fuel pump and injectors, low-pressure fuel pump, charge pipes and clamps.",
+            Sign.RICH to "purge valve stuck open, a leaking injector, fuel in the engine oil.",
+        ),
+        ownReadings = true,
+        // Coolant for the leak into the cylinders, fuel rail for the pressure that was under its target on both rides, slip for a
+        // transmission with this many km. Misfires were 0 to 7 a ride, so they are a number at the bottom and not a dial.
+        dials = listOf(Show.COOLANT, Show.TRANSMISSION, Show.BOOST, Show.CONVERTER_SLIP, Show.FUEL_RAIL, Show.FUEL_TRIM),
+        graphs = Graphs.EDGE,
+    )
+
+    private val BASIC_PARTS = mapOf(
+        Sign.COOLANT_HOT to "coolant level first, engine cold. Then radiator fans and their relays, thermostat, water pump, radiator.",
+        Sign.COOLANT_COLD to "thermostat, it may stay open.",
+        Sign.VOLTS_LOW to "battery, its cables and grounds, then alternator and belt.",
+        Sign.VOLTS_HIGH to "alternator and its regulator, battery and grounds.",
+        Sign.LEAN_AT_IDLE to "intake hoses and gaskets, crankcase vent (PCV) hose, brake booster hose, purge valve.",
+        Sign.LEAN to "air leaks behind the throttle, fuel pressure and filter, front O2 or air-fuel sensor.",
+        Sign.RICH to "purge valve stuck open, a leaking injector, front O2 or air-fuel sensor.",
+    )
+
+    /**
+     * The 2.7 L V6. Factory manual: thermostat holds 88 to 93 °C, fans on at 104 °C and at full speed from 110 °C, charging
+     * 13.5 to 14.7 V. The water pump inside the engine is from repair guides and owners, not from a Chrysler bulletin.
+     */
+    val SEBRING = CarGuide(
+        Cars.SEBRING, Limits(coolantOver = 110.0, coolantUsual = 88.0..104.0), turbo = false,
+        BASIC_PARTS + mapOf(
+            Sign.COOLANT_HOT to "coolant level first, engine cold, and the oil: this V6 has its water pump inside, driven by the timing chain, and a worn one can leak coolant into the oil (milky). Then fans and their relays, thermostat, radiator.",
+            Sign.LEAN to "air leaks behind the throttle (both banks lean), fuel pressure and filter, the front O2 sensor of the lean bank.",
+        ),
+    )
+
+    /** Owner's manual and factory manual figures for the 2.4 L. Its front sensor is an air-fuel sensor: its voltage hardly swings, and that is normal. */
+    val RAV4 = CarGuide(
+        Cars.RAV4, Limits(coolantOver = 105.0), turbo = false,
+        BASIC_PARTS + mapOf(
+            Sign.COOLANT_HOT to "coolant level first, engine cold. Losing coolant at the back of the engine: head bolt threads (Toyota bulletin SB-0015-11). Then fans and their relays, thermostat, water pump.",
+            Sign.LEAN to "air flow sensor (clean it first), air leaks behind the throttle, fuel pressure, front air-fuel sensor.",
+            Sign.TRANS_HOT to "transmission fluid level, color and smell, its cooler, a slipping converter or worn clutches.",
+            Sign.SHIFT_NOT_FOLLOWED to "transmission fluid first (Type T-IV). Then measure the shift solenoid coils at the transmission plug, cold and hot. Then valve body and clutches. A bad output of the engine computer looks the same here: measure the voltage at the plug before buying any of them.",
+            Sign.SHIFT_NOT_ASKED to "what the engine computer goes by: coolant temperature, throttle, input and gear shaft speed sensors, selector and overdrive switch. Then its power and grounds. The computer itself last.",
+        ),
+        // U140F and U241E have the same steps. Top gear is about 21.6 rpm per km/h with front-wheel drive and 24.2 with four-wheel drive, CALCULATED.
+        gearbox = Gearbox(listOf(3.87, 2.15, 1.39, 1.0), 19.5..26.5),
+        // For the shift that goes wrong. Fuel trim, because the codes it has now are about the fuel vapor system.
+        dials = listOf(Show.COOLANT, Show.TRANSMISSION, Show.GEAR, Show.CONVERTER_SLIP, Show.ENGINE_SPEED, Show.FUEL_TRIM),
+        graphs = Graphs.RAV4,
+    )
+
+    /**
+     * The 2.0 L turbo (B207) with a Trionic 8 engine computer. No figures from Saab's own manual here: the limits are the
+     * wide ones used for the other cars.
+     */
+    val SAAB = CarGuide(
+        Cars.SAAB, Limits(coolantOver = 110.0), turbo = true,
+        BASIC_PARTS + mapOf(
+            Sign.COOLANT_HOT to "coolant level first, engine cold. Then radiator fans and their relays, thermostat, water pump, radiator.",
+            Sign.LEAN to "air leaks behind the throttle, charge air hoses and clamps, air flow sensor, fuel pressure, front O2 sensor.",
+            Sign.LEAN_IN_BOOST to "fuel pressure and pump, injectors, charge air hoses and clamps, turbo bypass valve.",
+        ),
+        // Spark timing and intake air next to boost: how hard the engine computer has to hold back.
+        dials = listOf(Show.BOOST, Show.ENGINE_SPEED, Show.SPARK, Show.INTAKE_AIR, Show.COOLANT, Show.FUEL_TRIM),
+        graphs = Graphs.SAAB,
+    )
+    val SMART451 = CarGuide(Cars.SMART451, Limits(coolantOver = 110.0), turbo = false, BASIC_PARTS)
+    val SMART453 = CarGuide(Cars.SMART453, Limits(coolantOver = 110.0), turbo = true, BASIC_PARTS + (Sign.LEAN_IN_BOOST to "fuel pressure, injectors, charge pipes and clamps."))
+
+    /** Wide limits: only what is unusual for most cars. */
+    val ANY = CarGuide(Cars.ANY, Limits(coolantOver = 118.0, voltsLow = 12.0, voltsHigh = 15.5, trimWatch = 15.0, trimOver = 25.0), turbo = false, BASIC_PARTS)
+
+    private val all = listOf(EDGE, SEBRING, RAV4, SAAB, SMART451, SMART453, ANY)
+
+    fun of(car: CarProfile): CarGuide = all.firstOrNull { it.car === car } ?: EDGE
+
+    /** The guide for the car a trip file came from. */
+    fun ofTrip(fileName: String): CarGuide = of(Cars.ofFile(fileName))
+}
+
+/** One trouble code in words. */
+data class CodeText(val code: String, val urgency: String, val title: String, val parts: String)
+
+/**
+ * The texts in assets/codes.tsv, made by tools/make_codes.py from the project's code list. For standard codes that are not
+ * in there, [more] gives the titles of the public OBDex list (tools/make_more_codes.py). Both are searched line by line:
+ * there are thousands, and only a handful is ever looked up.
+ */
+class CodeBook(private val lines: List<String>, more: () -> List<String> = { emptyList() }) {
+    constructor(context: Context) : this(read(context, "codes.tsv"), { read(context, "codes_more.tsv") })
+
+    private val more by lazy(more)
+
+    /** Falls back to what the code's first digits say. Nothing is made up. */
+    fun of(car: CarProfile, code: String): CodeText = own(car.id, code) ?: own("*", code)
+        ?: more.firstOrNull { it.startsWith("$code\t") }?.let { CodeText(code, "", it.substringAfter('\t'), "") } ?: CodeText(code, "", areaOf(code), "")
+
+    private fun own(car: String, code: String): CodeText? = lines.firstOrNull { it.startsWith("$car\t$code\t") }?.split("\t")
+        ?.takeIf { it.size == 5 }?.let { (_, _, urgency, title, parts) -> CodeText(code, urgency, title, parts) }
+
+    private fun areaOf(code: String): String {
+        val area = when {
+            code.length != 5 -> null
+            code[0] == 'C' -> "chassis"
+            code[0] == 'B' -> "body"
+            code[0] == 'U' -> "communication between computers"
+            code[1] == '1' -> "the maker's own code"
+            else -> when (code[2]) {
+                '0', '1', '2' -> "fuel and air"
+                '3' -> "ignition or misfire"
+                '4' -> "emission controls"
+                '5' -> "speed, idle or inputs"
+                '6' -> "engine computer and its outputs"
+                '7', '8', '9' -> "transmission"
+                else -> null
+            }
+        }
+        return "No description here" + if (area == null) "." else ". Area: $area."
+    }
+
+    private companion object {
+        fun read(context: Context, name: String) = context.assets.open(name).bufferedReader().use { it.readLines() }
+    }
+}

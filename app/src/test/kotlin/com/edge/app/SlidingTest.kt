@@ -1,0 +1,217 @@
+package com.edge.app
+
+import android.content.Intent
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import com.edge.core.LiveState
+import com.edge.core.Phase
+import java.io.File
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A finger on the real pages. All values are SIMULATED. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SlidingTest {
+    private val pager = PagerState { Screen.entries.size }
+    private val live = mutableStateOf(Runner.Live())
+    private val moving = mutableStateOf(false)
+    private var asked = 0 // How often the codes were asked for.
+    private lateinit var screen: ActivityController<MainActivity>
+    private val view: View get() = screen.get().window.decorView
+    private val page get() = Screen.entries[pager.settledPage]
+
+    private fun open(size: String = UPRIGHT) {
+        RuntimeEnvironment.setQualifiers(size)
+        screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        val actions = object : Actions by screen.get() { override fun readCodes() { asked++ } }
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Pages(live.value, live.value, false, moving.value, AdapterStatus.NONE, actions, pager) } }
+        }
+        rest()
+    }
+
+    /** Compose's dispatcher outlives a test. Work left in it here would keep the next test from ever moving, so it is let run out. */
+    @After fun close() { screen.pause().stop().destroy(); rest(500) }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun rest(ms: Long = 1500) {
+        for (i in 0 until ms / 16) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        roots(view).forEach { it.measureAndLayoutForTest() } // A phone does this with every picture it shows.
+    }
+
+    private fun roots(v: View): List<RootForTest> = listOfNotNull(v as? RootForTest) + if (v is ViewGroup) (0 until v.childCount).flatMap { roots(v.getChildAt(it)) } else emptyList()
+
+    private var down = 0L
+    private fun touch(what: Int, x: Float, y: Float) {
+        if (what == MotionEvent.ACTION_DOWN) down = SystemClock.uptimeMillis()
+        MotionEvent.obtain(down, SystemClock.uptimeMillis(), what, x, y, 0).let { view.dispatchTouchEvent(it); it.recycle() }
+        rest(16)
+    }
+
+    /** Down, along in small steps, and up unless [stay]. [hold] is how long the finger rests before it moves. */
+    private fun stroke(from: Offset, to: Offset, hold: Long = 0, stay: Boolean = false) {
+        touch(MotionEvent.ACTION_DOWN, from.x, from.y)
+        for (i in 0 until hold / 16) { Thread.sleep(16); rest(16) } // Compose measures the holding in real time.
+        for (i in 1..10) (from + (to - from) * (i / 10f)).let { touch(MotionEvent.ACTION_MOVE, it.x, it.y) }
+        if (!stay) { touch(MotionEvent.ACTION_UP, to.x, to.y); rest() }
+    }
+
+    private fun slide(forward: Boolean, y: Float = view.height * .4f, stay: Boolean = false) {
+        val (right, left) = Offset(view.width * .75f, y) to Offset(view.width * .15f, y)
+        if (forward) stroke(right, left, stay = stay) else stroke(left, right, stay = stay)
+    }
+
+    private fun tap(at: Offset) { touch(MotionEvent.ACTION_DOWN, at.x, at.y); touch(MotionEvent.ACTION_UP, at.x, at.y); rest() }
+
+    private fun nodes(): List<SemanticsNode> = roots(view).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
+
+    /** The middle of what carries these words, inside the window. */
+    private fun find(words: String): Offset? = nodes().firstOrNull { node ->
+        val said = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        val spot = node.boundsInWindow
+        said.any { it.startsWith(words) } && spot.width > 0 && spot.left >= 0 && spot.right <= view.width
+    }?.boundsInWindow?.center
+
+    private fun back() { screen.get().onBackPressedDispatcher.onBackPressed(); rest() }
+
+    private fun throughAll() {
+        slide(false)
+        assertEquals("nothing before the first", Screen.DRIVE, page)
+        for (next in Screen.entries.drop(1)) { slide(true); assertEquals(next, page) }
+        slide(true)
+        assertEquals("nothing after the last", Screen.SETTINGS, page)
+        for (next in Screen.entries.dropLast(1).reversed()) { slide(false); assertEquals(next, page) }
+    }
+
+    @Test fun `a finger goes through every page and back`() { open(); throughAll() }
+
+    @Test fun `also when the phone lies on its side`() { open(SIDEWAYS); throughAll() }
+
+    @Test fun `the buttons and Back still work`() {
+        for (size in listOf(UPRIGHT, SIDEWAYS)) {
+            open(size)
+            for (goal in listOf(Screen.SETTINGS, Screen.READINGS, Screen.CODES, Screen.DRIVE, Screen.HEALTH)) {
+                // The last one with this word is the button: a page may use the same word above it.
+                val button = nodes().last { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == goal.label } }
+                tap(button.boundsInWindow.center)
+                assertEquals(size, goal, page)
+            }
+            back()
+            assertEquals(Screen.DRIVE, page)
+            if (size == UPRIGHT) close()
+        }
+    }
+
+    @Test fun `while the car moves only the dials are there`() {
+        open()
+        slide(true); slide(true)
+        assertEquals(Screen.TRIPS, page)
+        // Even with a finger in the middle of a slide.
+        slide(true, stay = true)
+        moving.value = true
+        wait { page == Screen.DRIVE && pager.currentPageOffsetFraction == 0f }
+        touch(MotionEvent.ACTION_UP, view.width * .15f, view.height * .4f)
+        rest()
+        assertEquals(Screen.DRIVE, page)
+        assertEquals(0f, pager.currentPageOffsetFraction, 0f)
+        slide(true)
+        assertEquals("no sliding on the road", Screen.DRIVE, page)
+        assertNull("no buttons on the road", find("Settings"))
+        moving.value = false
+        rest()
+        assertNotNull(find("Settings"))
+        slide(true)
+        assertEquals(Screen.READINGS, page)
+    }
+
+    @Test fun `on a graph a quick stroke slides and a held finger looks back`() {
+        val history = History(Guides.EDGE.graphs)
+        for (i in 0 until 600) history.add(LiveState(Phase.RECORDING), DriveView(boost = i % 90.0, boostTarget = 80.0, coolant = Reading(80.0), trans = Reading(70.0), rpm = 1500.0, load = 30.0), i / 2.0)
+        live.value = Runner.Live(running = true, history = history)
+        open()
+        slide(true)
+        val graph = find("Graph of")!!
+        stroke(Offset(view.width * .8f, graph.y), Offset(view.width * .3f, graph.y), hold = 700)
+        assertEquals("the page stays", Screen.READINGS, page)
+        assertNull(find("Tap to look back"))
+        // Where the finger was lifted: about two thirds of the window ago.
+        assertTrue(nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.matches(Regex("\\d[\\d.]* min ago  ✕")) } })
+        slide(true, graph.y)
+        assertEquals(Screen.TRIPS, page)
+    }
+
+    @Test fun `an opened trip is still open after sliding away and back`() {
+        val folder = TripStore.realFolder(RuntimeEnvironment.getApplication()).apply { mkdirs() }
+        val csv = TripReportTest.madeUp(File(folder, "Edge_USB_20270115T080000Z_0123abcd.csv"))
+        try {
+            open()
+            slide(true); slide(true)
+            wait { find("Analyze") != null }
+            tap(find("Analyze")!!)
+            wait { find("Back") != null }
+            slide(false)
+            assertEquals(Screen.READINGS, page)
+            back()
+            assertEquals("Back belongs to the page in view", Screen.DRIVE, page)
+            slide(true); slide(true)
+            wait { find("Back") != null }
+            back()
+            assertEquals("and here to the report", Screen.TRIPS, page)
+            wait { find("Analyze") != null }
+        } finally {
+            csv.delete()
+        }
+    }
+
+    /** For what takes real time: reading files, and pauses in the app. */
+    private fun wait(done: () -> Boolean) {
+        repeat(100) { rest(48); if (done()) return; Thread.sleep(20) }
+        throw AssertionError("did not come. On the page: " + nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString(" | "))
+    }
+
+    @Test fun `the page next door does not ask for codes`() {
+        live.value = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING))
+        open()
+        repeat(3) { slide(true) }
+        assertEquals(Screen.HEALTH, page)
+        slide(true, stay = true) // Half way, with the codes already to be seen.
+        assertEquals(0, asked)
+        touch(MotionEvent.ACTION_UP, view.width * .15f, view.height * .4f)
+        rest()
+        assertEquals(Screen.CODES, page)
+        assertEquals(1, asked)
+    }
+
+    private companion object {
+        const val UPRIGHT = "w411dp-h891dp-port-mdpi"
+        const val SIDEWAYS = "w891dp-h411dp-land-mdpi"
+    }
+}

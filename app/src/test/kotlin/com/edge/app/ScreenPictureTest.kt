@@ -1,0 +1,277 @@
+package com.edge.app
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import com.edge.core.Cars
+import com.edge.core.CodeState
+import com.edge.core.FreezeFrame
+import com.edge.core.LiveState
+import com.edge.core.Phase
+import com.edge.core.SelfTests
+import com.edge.core.Sensor
+import com.edge.core.TestResult
+import com.edge.core.TroubleCodes
+import java.io.File
+import java.time.Duration
+import kotlin.math.sin
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Draws the real screens to the build folder, so they can be looked at without a phone. All values are SIMULATED. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreenPictureTest {
+    @After fun stop() {
+        Runner.stop()
+        waitFor(10) { !Runner.live.value.running }
+    }
+
+    private fun waitFor(seconds: Int, done: () -> Boolean): Boolean {
+        val end = System.nanoTime() + seconds * 1_000_000_000L
+        while (System.nanoTime() < end) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            if (done()) return true
+            Thread.sleep(50)
+        }
+        return false
+    }
+
+    private fun picture(view: View, name: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val file = File(System.getProperty("edge.screens")!!, "$name.png")
+        file.parentFile!!.mkdirs()
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return bitmap
+    }
+
+    /** Made-up values in every zone. */
+    @Test fun gaugesInEveryZone() {
+        val hot = DriveView(
+            coolant = Reading(108.0), coolantPerMinute = 3.1, coolantLevel = Level.OVER,
+            trans = Reading(99.0, unproven = true), transPerMinute = 1.2, transLevel = Level.WATCH,
+            boost = 96.0, boostAtTurbo = true, boostTarget = 121.0, boostSeconds = 1.4,
+            trimShort = -1.6, trimLong = 14.1, trimLevel = Level.OVER, volts = 12.1, voltsLevel = Level.WATCH, engineRunning = true,
+            rail = Reading(17900.0), railTarget = Reading(20000.0, unproven = true), load = 88.0, misfires = Reading(3.0, unproven = true), slip = Reading(17.0), slipTarget = 10.0,
+            coolantUsual = 82.0..98.0, transUsual = 66.0..80.0,
+        )
+        for ((name, size) in listOf("upright" to "w411dp-h891dp-xxhdpi", "sideways" to "w891dp-h411dp-land-xxhdpi", "small" to "w360dp-h640dp-xhdpi")) {
+            RuntimeEnvironment.setQualifiers(size)
+            val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+            screen.get().setContent {
+                val live = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING, seconds = 4354.0), drive = hot)
+                EdgeTheme {
+                    Surface(color = Ink.back, contentColor = Ink.text) { DriveScreen(live, false, AdapterStatus.NONE, screen.get()) }
+                }
+            }
+            waitFor(1) { false }
+            picture(screen.get().window.decorView, "$name-zones")
+            screen.pause().stop().destroy()
+        }
+    }
+
+    /** The other cars have four dials. */
+    @Test fun otherCarsShowTheirDemo() {
+        for ((car, size) in listOf(Cars.SEBRING to "w360dp-h640dp-xhdpi", Cars.RAV4 to "w891dp-h411dp-land-xxhdpi", Cars.SAAB to "w360dp-h640dp-xhdpi")) {
+            RuntimeEnvironment.setQualifiers(size)
+            val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+            AppSettings(screen.get()).car = car
+            screen.get().startDemo()
+            // One wire carries about two rows a second.
+            assertTrue(car.name, waitFor(30) { Runner.live.value.state.phase == Phase.RECORDING && Runner.live.value.state.rows > 25 })
+            assertTrue(Runner.live.value.car === car && Runner.live.value.drive.volts != null)
+            screen.get().readCodes()
+            assertTrue(car.name, waitFor(10) { Runner.live.value.state.codes.codes?.stored == listOf("P0456") })
+            // Reading codes stops the readings for a while, longest on one wire. Then they come back.
+            val rows0 = Runner.live.value.state.rows
+            assertTrue(car.name, waitFor(20) { Runner.live.value.state.rows > rows0 + 8 && Runner.live.value.drive.coolant.value != null && Runner.live.value.drive.rpm != null })
+            waitFor(1) { false }
+            val seen = picture(screen.get().window.decorView, car.id)
+            // Every dial is there, also those the car before did not have: the unit or the scale is drawn in each tile.
+            val sideways = seen.width > seen.height
+            val rows = if (sideways) 2 else Guides.of(car).dials.size / 2
+            val columns = Guides.of(car).dials.size / rows
+            // Sideways the dials have the whole height, and the strip with everything else is beside them.
+            val width = seen.width - if (sideways) (SIDE.value * screen.get().resources.displayMetrics.density).toInt() else 0
+            val above = if (sideways) 0 else 18
+            val high = if (sideways) 100 else 50
+            for (n in 0 until columns * rows) {
+                val left = width * (n % columns) / columns
+                val top = seen.height * (above + high * (n / columns) / rows) / 100
+                val spots = HashSet<Int>()
+                for (x in left until left + width / columns step 4) for (y in top until top + seen.height * high / rows / 100 step 4) spots += seen.getPixel(x, y)
+                assertTrue("${car.name}: dial ${n + 1} is empty", spots.size > 100)
+            }
+            screen.pause().stop().destroy()
+            assertTrue(waitFor(10) { !Runner.live.value.running })
+            AppSettings(screen.get()).car = Cars.EDGE
+        }
+    }
+
+    /** Made-up codes: with parts, unknown, and a list the car did not give. */
+    @Test fun codesScreen() {
+        val state = LiveState(
+            phase = Phase.RECORDING,
+            codes = CodeState(false, TroubleCodes(true, 3, listOf("P0456", "P0217", "P1FFF"), listOf("P0171"), null, 1234, 87, 41, mapOf("Misfire" to true, "Catalyst" to true, "Fuel vapor leaks" to false, "O2 sensors" to false),
+                FreezeFrame("P0456", mapOf("010C" to 1700.0, "010D" to 80.0, "0105" to 91.0, "0103" to 2.0, "011F" to 1260.0), listOf("0133")),
+                SelfTests(listOf(TestResult(0x21, 0x81, 0x20, 74, 0, 256), TestResult(0x3C, 0x83, 0x20, 271, 0, 256), TestResult(0x42, 0x81, 0x0E, 0, 0, 0)) +
+                    (0xA2..0xA5).flatMap { listOf(TestResult(it, 0x0B, 0x24, 6 * (it % 2), 0, 65535), TestResult(it, 0x0C, 0x24, 14 * (it % 2), 0, 65535)) }, listOf(1))), 1_800_000_000_000),
+        )
+        RuntimeEnvironment.setQualifiers("w360dp-h2300dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CodesScreen(Runner.Live(running = true, state = state), screen.get()) } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "codes")
+        screen.pause().stop().destroy()
+    }
+
+    /** Made-up trips with a trend, a service log and codes. */
+    @Test fun healthScreen() {
+        val folder = File.createTempFile("log", "").apply { delete(); mkdirs() }
+        val now = 1_800_000_000_000
+        val log = ServiceLog(File(folder, "service.json"))
+        log.save(
+            listOf(
+                Service("Engine oil", 124_000.0, now - 200L * 86_400_000, 5000.0, 6), Service("Transmission fluid", 40_000.0, null, 90_000.0, null),
+                Service("Spark plugs", null, null, 60_000.0, null),
+            ),
+            Odometer(128_000.0, now - 40L * 86_400_000),
+        )
+        val trips = HealthTest.trips(now)
+        RuntimeEnvironment.setQualifiers("w360dp-h1700dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { HealthView(Cars.EDGE, trips, log, CodeBook(screen.get()), now) } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "health")
+        screen.pause().stop().destroy()
+        folder.deleteRecursively()
+    }
+
+    /** Made-up numbers of a drive of twelve minutes, with a reading that stops arriving for a while. */
+    @Test fun readingsScreen() {
+        for ((car, size) in listOf(Cars.EDGE to "w360dp-h1900dp-xhdpi", Cars.RAV4 to "w360dp-h1600dp-xhdpi", Cars.SAAB to "w891dp-h1900dp-xhdpi")) {
+            val history = History(Guides.of(car).graphs)
+            for (i in 0 until 1440) {
+                val t = i / 2.0
+                val push = maxOf(0.0, sin(t / 23) * sin(t / 7)) // Now and then the owner accelerates.
+                history.add(
+                    LiveState(Phase.RECORDING, sensors = listOf(Sensor("0111", "TP (%)", "Throttle", 0.0, false), Sensor("01F7", "NT (rpm)", "Input", 0.0, false)), latest = mapOf("0111" to 14 + 50 * push, "01F7" to 1100 + 1900 * push)),
+                    DriveView(
+                        coolant = Reading(60 + 30 * minOf(1.0, t / 300)), trans = Reading(40 + 42 * minOf(1.0, t / 600)), boost = 110 * push - 40, boostTarget = 118 * push - 40,
+                        rail = Reading(if (t in 500.0..530.0) null else 5000 + 14000 * push), railTarget = Reading(5100 + 14300 * push), trimShort = 2.5 * sin(t), trimLong = 1.5 + push,
+                        rpm = 1250 + 2000 * push, speed = 45 + 30 * sin(t / 60), spark = 26 - 18 * push, intake = 24 + 9 * push, load = 25 + 60 * push,
+                        gear = Reading((2 + (t / 90).toInt() % 3).toDouble()), gearAsked = 2 + ((t + 4) / 90).toInt() % 3,
+                    ),
+                    t,
+                )
+            }
+            RuntimeEnvironment.setQualifiers(size)
+            val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+            screen.get().setContent {
+                EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { ReadingsScreen(Runner.Live(running = true, car = car, history = history)) } }
+            }
+            waitFor(1) { false }
+            picture(screen.get().window.decorView, "readings-${car.id}")
+            screen.pause().stop().destroy()
+        }
+    }
+
+    @Test fun settingsScreen() {
+        RuntimeEnvironment.setQualifiers("w360dp-h2300dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { SettingsScreen(Runner.Live(), AdapterStatus.NONE, screen.get()) } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "settings")
+        screen.pause().stop().destroy()
+    }
+
+    /** The analysis of a made-up trip. */
+    @Test fun tripReport() {
+        val report = reportOf(TripReportTest.madeUp(File.createTempFile("trip", ".csv")))
+        RuntimeEnvironment.setQualifiers("w360dp-h1400dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { ReportView(report) } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "report")
+        screen.pause().stop().destroy()
+    }
+
+    /** One test for all sizes: the screen is closed and opened again in one process, as when the phone is turned. */
+    @Test fun everySizeShowsTheRunningDemo() {
+        for ((name, size) in listOf("upright" to "w411dp-h891dp-xxhdpi", "sideways" to "w891dp-h411dp-land-xxhdpi", "small" to "w360dp-h640dp-xhdpi")) {
+            RuntimeEnvironment.setQualifiers(size)
+            val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+            val view = screen.get().window.decorView
+            waitFor(1) { false }
+            val idle = picture(view, "$name-idle")
+            screen.get().startDemo()
+            assertTrue(name, waitFor(30) { Runner.live.value.state.phase == Phase.RECORDING && Runner.live.value.state.rows > 60 })
+            waitFor(1) { false }
+            assertFalse("$name did not follow the engine", idle.sameAs(picture(view, "$name-demo")))
+            screen.pause().stop().destroy()
+            assertTrue("$name: leaving the screen ends the demo", waitFor(10) { !Runner.live.value.running })
+        }
+    }
+
+    private fun madeUp(seconds: Double) = Trip(File("Edge_USB_20270115_080000_demo.csv"), null, 1_800_000_000_000, seconds, (seconds * 2).toInt(), "key off", false)
+
+    /** Made-up recordings: a short one and one of many hours. */
+    @Test fun recordings() {
+        RuntimeEnvironment.setQualifiers("w360dp-h330dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page { for (seconds in listOf(754.0, 40_354.0)) TripCard(madeUp(seconds), {}, {}, {}, {}) } } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "recordings")
+        screen.pause().stop().destroy()
+    }
+
+    /** In the demo both pages have something to show, and the owner's own service list stays as it is. */
+    @Test fun demoFillsHealthAndCodes() {
+        RuntimeEnvironment.setQualifiers("w360dp-h1480dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        val own = serviceFile(screen.get(), Cars.EDGE).apply { writeText("{\"services\":[]}") }
+        screen.get().startDemo()
+        assertTrue(waitFor(30) { Runner.live.value.state.phase == Phase.RECORDING && Runner.live.value.state.rows > 5 })
+        for ((name, page) in listOf<Pair<String, @androidx.compose.runtime.Composable () -> Unit>>(
+            "demo-health" to { HealthScreen(Runner.live.value) },
+            "demo-codes" to { CodesScreen(Runner.live.collectAsState().value, screen.get()) },
+        )) {
+            screen.get().setContent { EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { page() } } }
+            // Nobody presses the button.
+            if (name == "demo-codes") assertTrue(waitFor(20) { Runner.live.value.state.codes.run { !busy && codes?.stored == listOf("P0456") } })
+            waitFor(1) { false }
+            picture(screen.get().window.decorView, name)
+        }
+        assertEquals("{\"services\":[]}", own.readText())
+        own.delete()
+        screen.pause().stop().destroy()
+        assertTrue(waitFor(10) { !Runner.live.value.running })
+    }
+}

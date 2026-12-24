@@ -1,0 +1,286 @@
+*	P0010		Intake Camshaft Position Actuator Circuit (Bank 1)	
+*	P0011		Intake cam timing too far advanced (bank 1)	Oil level and age first; cam timing oil control valve and its screen; wiring at that valve
+*	P0012		Intake Cam Timing Over-Retarded (Bank 1)	
+*	P0013		Exhaust Camshaft Position Actuator Circuit (Bank 1)	
+*	P0014		Exhaust Cam Timing Over-Advanced (Bank 1)	
+*	P0016		Crankshaft and intake camshaft signals do not line up (bank 1)	Oil level first; timing chain or belt wear and position; cam timing actuator; both position sensors
+*	P0017		Crankshaft-Exhaust Camshaft Position Correlation (Bank 1)	
+*	P0030		Front O2 sensor heater, control circuit (bank 1)	
+*	P0031		Front O2 or air-fuel sensor heater, circuit low (bank 1)	Heater fuse first; plug and wiring at the front sensor; then the sensor
+*	P0032		Front O2 sensor heater, control circuit high (bank 1)	
+*	P0036		Rear O2 sensor heater, control circuit (bank 1)	
+*	P0037		Rear O2 sensor heater, circuit low (bank 1)	Heater fuse first; plug and wiring at the rear sensor; then the sensor
+*	P0038		Rear O2 sensor heater, control circuit high (bank 1)	
+*	P0087		Fuel Rail / System Pressure Too Low	
+*	P0088		Fuel Rail / System Pressure Too High	
+*	P0089		Fuel Pressure Regulator 1 Performance	
+*	P00C6		Fuel Rail Pressure Too Low - Engine Cranking	
+*	P0101		Air flow sensor, reading does not fit the engine	Air filter and intake hose first; leaks between sensor and throttle; dirty air flow sensor
+*	P0102		Air flow sensor, signal too low	Plug at the air flow sensor first; its fuse and wiring; dirty sensor
+*	P0103		Air flow sensor, signal too high	
+*	P0106		Intake pressure sensor, reading does not fit the engine	Vacuum hose and vacuum leaks first; sensor plug; then the sensor
+*	P0107		MAP / Barometric Pressure Circuit Low	
+*	P0108		MAP / Barometric Pressure Circuit High	
+*	P0111		Intake Air Temperature Sensor 1 Range/Performance	
+*	P0112		Intake air temperature sensor, signal too low	
+*	P0113		Intake air temperature signal too high (reads very cold)	Unplugged or loose sensor first; broken wire; then the sensor, on many cars part of the air flow sensor
+*	P0116		Engine Coolant Temperature Sensor 1 Range/Performance	
+*	P0117		Engine Coolant Temperature Sensor Circuit Low	
+*	P0118		Coolant temperature signal too high (reads very cold)	Sensor plug first; broken wire; then the sensor
+*	P0121		Throttle position sensor, reading out of range	
+*	P0122		Throttle position sensor, signal too low	Plug at the throttle body first; wiring; then the sensor or throttle body
+*	P0123		Throttle position sensor, signal too high	
+*	P0125		Coolant too cold for normal fuel control	Coolant level first, engine cold; thermostat stuck open; coolant temperature sensor
+*	P0128		Engine warms up too slowly	Coolant level first, engine cold; thermostat stuck open; coolant temperature sensor
+*	P0130		O2 Sensor Circuit (Bank 1 Sensor 1)	
+*	P0131		Front O2 sensor, voltage too low (bank 1)	Exhaust leak ahead of the sensor first; wiring and plug; then the sensor
+*	P0132		Front O2 sensor, voltage too high (bank 1)	
+*	P0133		Front O2 sensor, slow response (bank 1)	Exhaust and vacuum leaks first; wiring and plug; then an aged sensor
+*	P0134		Front O2 sensor, no activity (bank 1)	
+*	P0135		Front O2 sensor heater (bank 1)	Heater fuse first; plug and wiring at the front sensor; then the sensor
+*	P0136		O2 Sensor Circuit (Bank 1 Sensor 2)	
+*	P0137		Rear O2 sensor, voltage too low (bank 1)	Exhaust leak near the sensor first; wiring and plug; then the sensor
+*	P0138		Rear O2 sensor, voltage too high (bank 1)	
+*	P0139		Rear O2 sensor, slow response (bank 1)	
+*	P0140		O2 Sensor Circuit No Activity (Bank 1 Sensor 2)	
+*	P0141		Rear O2 sensor heater (bank 1)	Heater fuse first; plug and wiring at the rear sensor; then the sensor
+*	P0151		Front O2 sensor, voltage too low (bank 2)	
+*	P0152		Front O2 sensor, voltage too high (bank 2)	
+*	P0153		Front O2 sensor, slow response (bank 2)	
+*	P0155		Front O2 sensor heater (bank 2)	
+*	P0157		Rear O2 sensor, voltage too low (bank 2)	
+*	P0158		Rear O2 sensor, voltage too high (bank 2)	
+*	P0161		Rear O2 sensor heater (bank 2)	
+*	P0171		Mixture too lean (bank 1)	Vacuum and intake hose leaks first; dirty air flow sensor; fuel pressure and filter; exhaust leak ahead of the front sensor
+*	P0172		Mixture too rich (bank 1)	Air filter and air flow sensor first; purge valve stuck open; leaking injector; fuel pressure too high
+*	P0174		Mixture too lean (bank 2)	With P0171 as well, one shared cause (vacuum leak, air flow sensor, fuel pressure). Alone, a leak on bank 2
+*	P0175		Mixture too rich (bank 2)	With P0172 as well, one shared cause (air flow sensor, purge valve, fuel pressure). Alone, an injector on bank 2
+*	P0191		Fuel Rail Pressure Sensor A Range/Performance	
+*	P0201		Injector Circuit / Open - Cylinder 1	
+*	P0202		Injector Circuit / Open - Cylinder 2	
+*	P0203		Injector Circuit / Open - Cylinder 3	
+*	P0204		Injector Circuit / Open - Cylinder 4	
+*	P0217		Engine Coolant Overtemperature Condition	
+*	P0234		Turbocharger Overboost Condition	
+*	P0236		Turbocharger Boost Sensor A Range/Performance	
+*	P0237		Turbocharger Boost Sensor A Circuit Low	
+*	P0238		Turbocharger Boost Sensor A Circuit High	
+*	P0243		Turbocharger Wastegate Solenoid A Malfunction	
+*	P0299		Turbocharger Underboost Condition	
+*	P0300		Misfire in more than one cylinder	Spark plugs and coils or leads first; vacuum leaks; fuel pressure; do not drive on with a flashing engine light
+*	P0301		Misfire in cylinder 1	Spark plug, then coil or lead of cylinder 1; swap the coil and see if the code moves; injector; compression
+*	P0302		Misfire in cylinder 2	Spark plug, then coil or lead of cylinder 2; swap the coil and see if the code moves; injector; compression
+*	P0303		Misfire in cylinder 3	Spark plug, then coil or lead of cylinder 3; swap the coil and see if the code moves; injector; compression
+*	P0304		Misfire in cylinder 4	Spark plug, then coil or lead of cylinder 4; swap the coil and see if the code moves; injector; compression
+*	P0305		Misfire in cylinder 5	Spark plug, then coil or lead of cylinder 5; swap the coil and see if the code moves; injector; compression
+*	P0306		Misfire in cylinder 6	Spark plug, then coil or lead of cylinder 6; swap the coil and see if the code moves; injector; compression
+*	P0320		Ignition or engine speed input circuit	
+*	P0325		Knock sensor 1 circuit (bank 1)	Plug and wiring first; tightness of the sensor bolt; then the sensor
+*	P0330		Knock sensor 2 circuit	
+*	P0335		Crankshaft position sensor circuit	Battery voltage while cranking; sensor plug and wiring; sensor and its toothed wheel
+*	P0339		Crankshaft position sensor, signal drops out	
+*	P0340		Camshaft position sensor circuit (bank 1)	Sensor plug and wiring first; then the sensor; timing chain or belt position
+*	P0341		Camshaft position sensor, reading out of range	
+*	P0344		Camshaft position sensor, signal drops out	
+*	P0351		Ignition Coil A Primary/Secondary Circuit (Cyl 1)	
+*	P0352		Ignition Coil B Primary/Secondary Circuit (Cyl 2)	
+*	P0353		Ignition Coil C Primary/Secondary Circuit (Cyl 3)	
+*	P0354		Ignition Coil D Primary/Secondary Circuit (Cyl 4)	
+*	P0401		Exhaust gas recirculation, flow too low	Passages clogged with soot first; vacuum hose, if the valve has one; then the valve
+*	P0402		Exhaust gas recirculation, flow too high	Valve stuck open with soot first; vacuum hoses and solenoid; then the valve
+*	P0403		Exhaust gas recirculation, control circuit	
+*	P0404		Exhaust gas recirculation, reading out of range	
+*	P0411		Secondary air injection, wrong flow	Air pump runs after a cold start or not; its fuse and relay; hoses; check or switching valve
+*	P0420		Catalyst efficiency too low (bank 1)	Misfire and mixture codes first; exhaust leaks; rear O2 sensor; the catalyst last
+*	P0430		Catalyst efficiency too low (bank 2)	Misfire and mixture codes first; exhaust leaks; rear O2 sensor of bank 2; the catalyst last
+*	P0440		Fuel vapor system fault	Fuel cap and its seal first; hoses at tank and canister; purge and vent valves
+*	P0441		Fuel vapor system, wrong purge flow	Purge valve first; its hoses; plug and wiring
+*	P0442		Fuel vapor system, small leak	Fuel cap and its seal first; hoses; purge and vent valves; smoke test
+*	P0443		Fuel vapor purge valve circuit	Plug and wiring at the purge valve first; fuse; then the valve
+*	P0446		Fuel vapor vent control circuit	Vent valve at the canister first, dirt and rust; plug and wiring; blocked vent hose
+*	P0455		Fuel vapor system, large leak	Loose or missing fuel cap first; hoses off or split; purge valve stuck open; filler neck rust
+*	P0456		Fuel vapor system, very small leak	Fuel cap seal first; small hose cracks; purge and vent valves; smoke test
+*	P0457		EVAP System Leak (Capless Filler Open / Loose)	
+*	P0480		Cooling Fan 1 Control Circuit	
+*	P0481		Cooling Fan 2 Control Circuit	
+*	P0496		EVAP System High Purge Flow	
+*	P0500		Vehicle speed sensor	Does the speedometer work; sensor plug and wiring; then the sensor; ABS codes, if speed comes from the wheels
+*	P0505		Idle control fault	Dirty throttle body or idle valve first; vacuum leaks; plug and wiring
+*	P0506		Idle speed lower than expected	Dirty throttle body or idle valve first; engine load from belt-driven parts; plugs and coils
+*	P0507		Idle speed higher than expected	Vacuum leaks first; throttle not closing fully; idle valve; idle not relearned after a battery change
+*	P0520		Engine Oil Pressure Sensor/Switch Circuit	
+*	P0521		Engine Oil Pressure Sensor/Switch Range/Performance	
+*	P0522		Oil pressure sensor, signal too low	
+*	P0524		Engine Oil Pressure Too Low	
+*	P0551		Power steering pressure sensor, reading out of range	
+*	P0562		System voltage low	Battery and its clamps first; charging voltage with the engine running; grounds; alternator and belt
+*	P0563		System Voltage High	
+*	P0600		Computer communication fault	
+*	P0601		Engine computer memory fault	Battery voltage, power and grounds of the engine computer first; then a dealer or specialist
+*	P0606		Engine computer processor fault	Battery voltage, power and grounds of the engine computer first; then a dealer or specialist
+*	P0620		Generator Control Circuit Malfunction	
+*	P0625		Generator Field / F Terminal Circuit Low	
+*	P0626		Generator Field / F Terminal Circuit High	
+*	P0700		The transmission computer has a fault stored	Read the transmission's own codes first; this one only points to them; fluid level
+*	P0705		Transmission Range Sensor Circuit (PRNDL)	
+*	P0706		Transmission Range Sensor Range/Performance	
+*	P0711		Transmission Fluid Temperature Sensor A Range/Performance	
+*	P0715		Input / Turbine Speed Sensor A Circuit	
+*	P0720		Transmission output speed sensor circuit	Sensor plug and wiring first; metal dust on the sensor; then the sensor
+*	P0730		Incorrect Gear Ratio	
+*	P0731		Gear 1 Incorrect Ratio	
+*	P0732		Gear 2 Incorrect Ratio	
+*	P0733		Gear 3 Incorrect Ratio	
+*	P0734		Gear 4 Incorrect Ratio	
+*	P0735		Gear 5 Incorrect Ratio	
+*	P0736		Reverse Incorrect Ratio	
+*	P0740		Torque converter clutch circuit	
+*	P0741		Torque converter clutch does not lock as commanded	Fluid level and condition first; clutch solenoid and wiring; then the converter
+*	P0743		TCC Solenoid Electrical	
+*	P0750		Shift solenoid A	Fluid level and condition first; plug and wiring at the transmission; then the solenoid
+*	P0755		Shift Solenoid B Malfunction	
+*	P0760		Shift Solenoid C Malfunction	
+*	P0765		Shift Solenoid D Malfunction	
+*	P0770		Shift Solenoid E Malfunction	
+*	P0960		Pressure Control Solenoid A Control Circuit Open	
+*	P2111		Throttle Actuator Control System Stuck Open	
+*	P2112		Throttle Actuator Control System Stuck Closed	
+*	P2135		TPS / APP Sensor A/B Voltage Correlation	
+*	P2138		Accelerator pedal sensors disagree (D and E)	Plug at the pedal first; wiring; then the pedal sensor
+*	P2187		Mixture too lean at idle (bank 1)	Vacuum leaks first; crankcase vent (PCV) hose; intake gasket
+*	P2195		Front air-fuel sensor stuck lean (bank 1)	Exhaust leak ahead of the sensor and vacuum leaks first; fuel pressure; wiring; then the sensor
+*	P2238		Front air-fuel sensor, pump current circuit low (bank 1)	Plug and wiring at the front sensor first; then the sensor
+*	U0100		No contact with the engine computer	Battery voltage first; fuse, power and ground of the engine computer; data line wiring and plugs
+*	U0101		No contact with the transmission computer	Battery voltage first; fuse, power and ground of the transmission computer; data line wiring and plugs
+edge	C0020	Urgent	ABS Pump Motor Control	ABS/ESC Module & Wheel-Speed Sensors; 12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness
+edge	C0031	High	Left Front Wheel Speed Sensor (WSS_FL)	ABS/ESC Module & Wheel-Speed Sensors; Wheel Hub Bearing Assemblies
+edge	C0034	High	Right Front Wheel Speed Sensor (WSS_FR)	ABS/ESC Module & Wheel-Speed Sensors; Wheel Hub Bearing Assemblies
+edge	C0037	High	Left Rear Wheel Speed Sensor (WSS_RL)	ABS/ESC Module & Wheel-Speed Sensors; Wheel Hub Bearing Assemblies
+edge	C0040	High	Right Rear Wheel Speed Sensor (WSS_RR)	ABS/ESC Module & Wheel-Speed Sensors; Wheel Hub Bearing Assemblies
+edge	C0051	High	Steering Wheel Position Sensor (SAS)	Electric Power-Assisted Steering (EPAS / PSCM); 12V Battery & BMS Sensor
+edge	C0061	Medium	Lateral Acceleration Sensor	ABS/ESC Module & Wheel-Speed Sensors
+edge	C0063	Medium	Yaw Rate Sensor	ABS/ESC Module & Wheel-Speed Sensors
+edge	P0010	Medium	Intake Camshaft Position Actuator Circuit (Bank 1)	Timing Chain & Ti-VCT Cam Phasers
+edge	P0011	High	Intake Cam Timing Over-Advanced (Bank 1)	Timing Chain & Ti-VCT Cam Phasers; Engine Lubrication System (5W-30)
+edge	P0012	High	Intake Cam Timing Over-Retarded (Bank 1)	Timing Chain & Ti-VCT Cam Phasers; Engine Lubrication System (5W-30)
+edge	P0013	Medium	Exhaust Camshaft Position Actuator Circuit (Bank 1)	Timing Chain & Ti-VCT Cam Phasers
+edge	P0014	High	Exhaust Cam Timing Over-Advanced (Bank 1)	Timing Chain & Ti-VCT Cam Phasers; Engine Lubrication System (5W-30)
+edge	P0016	Urgent	Crankshaft-Intake Camshaft Position Correlation (Bank 1)	Timing Chain & Ti-VCT Cam Phasers; Engine Lubrication System (5W-30)
+edge	P0017	Urgent	Crankshaft-Exhaust Camshaft Position Correlation (Bank 1)	Timing Chain & Ti-VCT Cam Phasers; Engine Lubrication System (5W-30)
+edge	P0087	High	Fuel Rail / System Pressure Too Low	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0088	High	Fuel Rail / System Pressure Too High	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0089	Medium	Fuel Pressure Regulator 1 Performance	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P00C6	High	Fuel Rail Pressure Too Low - Engine Cranking	High-Pressure Fuel Pump (HPFP) & Direct Injectors; 12V Battery & BMS Sensor
+edge	P0106	Medium	MAP / Barometric Pressure Circuit Range/Performance	Twin-Scroll Turbocharger & Wastegate
+edge	P0107	Medium	MAP / Barometric Pressure Circuit Low	Twin-Scroll Turbocharger & Wastegate; Chassis Grounds & Engine Wiring Harness
+edge	P0108	Medium	MAP / Barometric Pressure Circuit High	Twin-Scroll Turbocharger & Wastegate; Chassis Grounds & Engine Wiring Harness
+edge	P0111	Low	Intake Air Temperature Sensor 1 Range/Performance	Twin-Scroll Turbocharger & Wastegate
+edge	P0113	Low	Intake Air Temperature Sensor 1 Circuit High	Twin-Scroll Turbocharger & Wastegate
+edge	P0116	Medium	Engine Coolant Temperature Sensor 1 Range/Performance	Thermostat & Bypass Valve; Coolant Degas Reservoir & Pressure Cap
+edge	P0117	Medium	Engine Coolant Temperature Sensor Circuit Low	Thermostat & Bypass Valve; Chassis Grounds & Engine Wiring Harness
+edge	P0118	Medium	Engine Coolant Temperature Sensor Circuit High	Thermostat & Bypass Valve; Chassis Grounds & Engine Wiring Harness
+edge	P0128	Medium	Coolant Thermostat (Coolant Temp Below Regulating Temp)	Thermostat & Bypass Valve; Radiator & Cooling Fan Assembly
+edge	P0130	Medium	O2 Sensor Circuit (Bank 1 Sensor 1 - Upstream)	Catalytic Converter & Oxygen Sensors (Bank 1)
+edge	P0131	Medium	O2 Sensor Circuit Low Voltage (Bank 1 Sensor 1)	Catalytic Converter & Oxygen Sensors (Bank 1)
+edge	P0136	Low	O2 Sensor Circuit (Bank 1 Sensor 2 - Downstream)	Catalytic Converter & Oxygen Sensors (Bank 1)
+edge	P0140	Low	O2 Sensor Circuit No Activity (Bank 1 Sensor 2)	Catalytic Converter & Oxygen Sensors (Bank 1)
+edge	P0171	Medium	System Too Lean (Bank 1 - Single Bank I4)	Intake Valves & PCV Oil Separator; High-Pressure Fuel Pump (HPFP) & Direct Injectors; Catalytic Converter & Oxygen Sensors (Bank 1)
+edge	P0172	Medium	System Too Rich (Bank 1 - Single Bank I4)	EVAP Purge Valve & Canister System; High-Pressure Fuel Pump (HPFP) & Direct Injectors; Twin-Scroll Turbocharger & Wastegate
+edge	P0191	Medium	Fuel Rail Pressure Sensor A Range/Performance	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0201	High	Injector Circuit / Open - Cylinder 1	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0202	High	Injector Circuit / Open - Cylinder 2	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0203	High	Injector Circuit / Open - Cylinder 3	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0204	High	Injector Circuit / Open - Cylinder 4	High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0217	Stop Safely	Engine Coolant Overtemperature Condition	Radiator & Cooling Fan Assembly; Engine Water Pump; Thermostat & Bypass Valve; Coolant Degas Reservoir & Pressure Cap; Engine Block & Cylinder Head (Open-Deck)
+edge	P0234	High	Turbocharger Overboost Condition	Twin-Scroll Turbocharger & Wastegate
+edge	P0236	Medium	Turbocharger Boost Sensor A Range/Performance	Twin-Scroll Turbocharger & Wastegate
+edge	P0237	Medium	Turbocharger Boost Sensor A Circuit Low	Twin-Scroll Turbocharger & Wastegate
+edge	P0238	Medium	Turbocharger Boost Sensor A Circuit High	Twin-Scroll Turbocharger & Wastegate
+edge	P0243	Medium	Turbocharger Wastegate Solenoid A Malfunction	Twin-Scroll Turbocharger & Wastegate
+edge	P0299	High	Turbocharger Underboost Condition	Twin-Scroll Turbocharger & Wastegate; EVAP Purge Valve & Canister System
+edge	P0300	High	Random / Multiple Cylinder Misfire Detected	Spark Plugs & Coil-on-Plug (COP) Packs; Engine Block & Cylinder Head (Open-Deck); High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0301	High	Cylinder 1 Misfire Detected	Spark Plugs & Coil-on-Plug (COP) Packs; Engine Block & Cylinder Head (Open-Deck); High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0302	High	Cylinder 2 Misfire Detected	Engine Block & Cylinder Head (Open-Deck); Spark Plugs & Coil-on-Plug (COP) Packs; Coolant Degas Reservoir & Pressure Cap
+edge	P0303	High	Cylinder 3 Misfire Detected	Engine Block & Cylinder Head (Open-Deck); Spark Plugs & Coil-on-Plug (COP) Packs; Coolant Degas Reservoir & Pressure Cap
+edge	P0304	High	Cylinder 4 Misfire Detected	Spark Plugs & Coil-on-Plug (COP) Packs; Engine Block & Cylinder Head (Open-Deck); High-Pressure Fuel Pump (HPFP) & Direct Injectors
+edge	P0316	High	Misfire Detected on Startup (First 1,000 Revolutions)	Engine Block & Cylinder Head (Open-Deck); Spark Plugs & Coil-on-Plug (COP) Packs; Coolant Degas Reservoir & Pressure Cap
+edge	P0325	Medium	Knock Sensor 1 Circuit (Bank 1)	Engine Block & Cylinder Head (Open-Deck)
+edge	P0335	Urgent	Crankshaft Position Sensor A Circuit	Timing Chain & Ti-VCT Cam Phasers; 12V Battery & BMS Sensor
+edge	P0340	High	Camshaft Position Sensor A Circuit (Bank 1)	Timing Chain & Ti-VCT Cam Phasers
+edge	P0351	Medium	Ignition Coil A Primary/Secondary Circuit (Cyl 1)	Spark Plugs & Coil-on-Plug (COP) Packs
+edge	P0352	Medium	Ignition Coil B Primary/Secondary Circuit (Cyl 2)	Spark Plugs & Coil-on-Plug (COP) Packs
+edge	P0353	Medium	Ignition Coil C Primary/Secondary Circuit (Cyl 3)	Spark Plugs & Coil-on-Plug (COP) Packs
+edge	P0354	Medium	Ignition Coil D Primary/Secondary Circuit (Cyl 4)	Spark Plugs & Coil-on-Plug (COP) Packs
+edge	P0420	Medium	Catalyst System Efficiency Below Threshold (Bank 1)	Catalytic Converter & Oxygen Sensors (Bank 1); Spark Plugs & Coil-on-Plug (COP) Packs; Engine Block & Cylinder Head (Open-Deck)
+edge	P0442	Low	EVAP System Small Leak Detected	EVAP Purge Valve & Canister System
+edge	P0443	Low	EVAP Purge Control Valve Circuit	EVAP Purge Valve & Canister System
+edge	P0455	Low	EVAP System Large Leak Detected	EVAP Purge Valve & Canister System
+edge	P0456	Low	EVAP System Very Small Leak Detected	EVAP Purge Valve & Canister System
+edge	P0457	Low	EVAP System Leak (Capless Filler Open / Loose)	EVAP Purge Valve & Canister System
+edge	P0480	High	Cooling Fan 1 Control Circuit	Radiator & Cooling Fan Assembly; 12V Battery & BMS Sensor
+edge	P0481	High	Cooling Fan 2 Control Circuit	Radiator & Cooling Fan Assembly
+edge	P0496	Medium	EVAP System High Purge Flow	EVAP Purge Valve & Canister System
+edge	P0520	Urgent	Engine Oil Pressure Sensor/Switch Circuit	Engine Lubrication System (5W-30)
+edge	P0521	Urgent	Engine Oil Pressure Sensor/Switch Range/Performance	Engine Lubrication System (5W-30)
+edge	P0524	Stop Safely	Engine Oil Pressure Too Low	Engine Lubrication System (5W-30); Engine Block & Cylinder Head (Open-Deck); Twin-Scroll Turbocharger & Wastegate
+edge	P0562	High	System Voltage Low	12V Battery & BMS Sensor; Alternator & Smart Charging System; Chassis Grounds & Engine Wiring Harness
+edge	P0563	High	System Voltage High	Alternator & Smart Charging System; 12V Battery & BMS Sensor
+edge	P0620	High	Generator Control Circuit Malfunction	Alternator & Smart Charging System; 12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness
+edge	P0625	High	Generator Field / F Terminal Circuit Low	Alternator & Smart Charging System; Chassis Grounds & Engine Wiring Harness
+edge	P0626	High	Generator Field / F Terminal Circuit High	Alternator & Smart Charging System; 12V Battery & BMS Sensor
+edge	P065B	High	Generator Control Circuit Range/Performance	Alternator & Smart Charging System; 12V Battery & BMS Sensor
+edge	P0705	Urgent	Transmission Range Sensor Circuit (PRNDL)	6F35 6-Speed Automatic Transaxle
+edge	P0706	High	Transmission Range Sensor Range/Performance	6F35 6-Speed Automatic Transaxle
+edge	P0711	Medium	Transmission Fluid Temperature Sensor A Range/Performance	6F35 6-Speed Automatic Transaxle
+edge	P0715	High	Input / Turbine Speed Sensor A Circuit	6F35 6-Speed Automatic Transaxle; Torque Converter & Lockup Clutch (TCC)
+edge	P0720	High	Output Speed Sensor Circuit	6F35 6-Speed Automatic Transaxle
+edge	P0730	Urgent	Incorrect Gear Ratio	6F35 6-Speed Automatic Transaxle; Torque Converter & Lockup Clutch (TCC)
+edge	P0731	Urgent	Gear 1 Incorrect Ratio	6F35 6-Speed Automatic Transaxle
+edge	P0732	Urgent	Gear 2 Incorrect Ratio	6F35 6-Speed Automatic Transaxle
+edge	P0733	Urgent	Gear 3 Incorrect Ratio	6F35 6-Speed Automatic Transaxle
+edge	P0734	Urgent	Gear 4 Incorrect Ratio	6F35 6-Speed Automatic Transaxle
+edge	P0735	Urgent	Gear 5 Incorrect Ratio	6F35 6-Speed Automatic Transaxle
+edge	P0736	Urgent	Reverse Incorrect Ratio	6F35 6-Speed Automatic Transaxle
+edge	P0741	High	Torque Converter Clutch (TCC) Stuck Off / Performance	Torque Converter & Lockup Clutch (TCC); 6F35 6-Speed Automatic Transaxle
+edge	P0743	High	TCC Solenoid Electrical	Torque Converter & Lockup Clutch (TCC); 6F35 6-Speed Automatic Transaxle
+edge	P0750	High	Shift Solenoid A Malfunction	6F35 6-Speed Automatic Transaxle
+edge	P0755	High	Shift Solenoid B Malfunction	6F35 6-Speed Automatic Transaxle
+edge	P0760	High	Shift Solenoid C Malfunction	6F35 6-Speed Automatic Transaxle
+edge	P0765	High	Shift Solenoid D Malfunction	6F35 6-Speed Automatic Transaxle
+edge	P0770	High	Shift Solenoid E Malfunction	6F35 6-Speed Automatic Transaxle
+edge	P0960	High	Pressure Control Solenoid A Control Circuit Open	6F35 6-Speed Automatic Transaxle
+edge	P1285	Stop Safely	Cylinder Head Overtemperature Condition	Engine Block & Cylinder Head (Open-Deck); Radiator & Cooling Fan Assembly; Engine Water Pump; Coolant Degas Reservoir & Pressure Cap
+edge	P1299	Stop Safely	Cylinder Head Overtemperature Protection Active	Engine Block & Cylinder Head (Open-Deck); Radiator & Cooling Fan Assembly; Thermostat & Bypass Valve; Engine Water Pump
+edge	P144C	Medium	EVAP Purge Check Valve Performance During Boost	EVAP Purge Valve & Canister System; Twin-Scroll Turbocharger & Wastegate
+edge	P1450	Medium	Unable to Bleed Up Fuel Tank Vacuum	EVAP Purge Valve & Canister System
+edge	P2111	Urgent	Throttle Actuator Control System Stuck Open	Intake Valves & PCV Oil Separator; 12V Battery & BMS Sensor
+edge	P2112	Urgent	Throttle Actuator Control System Stuck Closed	Intake Valves & PCV Oil Separator
+edge	P2135	High	TPS / APP Sensor A/B Voltage Correlation	Intake Valves & PCV Oil Separator; Chassis Grounds & Engine Wiring Harness
+edge	U0100	Urgent	Lost Communication with ECM / PCM 'A'	12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness; Alternator & Smart Charging System
+edge	U0101	Urgent	Lost Communication with TCM	12V Battery & BMS Sensor; 6F35 6-Speed Automatic Transaxle
+edge	U0121	High	Lost Communication with ABS Control Module	12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness; ABS/ESC Module & Wheel-Speed Sensors
+edge	U0131	Urgent	Lost Communication with Power Steering Control Module (PSCM)	Electric Power-Assisted Steering (EPAS / PSCM); 12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness
+edge	U0140	High	Lost Communication with Body Control Module (BCM)	12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness; 4.2-Inch SYNC Display & Vehicle CAN Network
+edge	U0151	Urgent	Lost Communication with Restraints Control Module (RCM)	4.2-Inch SYNC Display & Vehicle CAN Network; 12V Battery & BMS Sensor
+edge	U0155	Medium	Lost Communication with Instrument Panel Cluster (IPC)	12V Battery & BMS Sensor
+edge	U0184	Low	Lost Communication with Radio (ACM)	4.2-Inch SYNC Display & Vehicle CAN Network
+edge	U0401	Medium	Invalid Data Received from ECM / PCM 'A'	Engine Block & Cylinder Head (Open-Deck); 12V Battery & BMS Sensor
+edge	U0415	Medium	Invalid Data Received from ABS Control Module	ABS/ESC Module & Wheel-Speed Sensors; Wheel Hub Bearing Assemblies
+edge	U3003	High	Battery Voltage Out of Range (Low or High)	12V Battery & BMS Sensor; Chassis Grounds & Engine Wiring Harness; Alternator & Smart Charging System
+rav404	P0031		Front air-fuel sensor heater, circuit low	Air-fuel sensor (Toyota bulletin 03604 covers this code), then its wiring
+rav404	P0171		Mixture too lean	Air flow sensor first, clean it; intake hose and gasket leaks; fuel pressure; front air-fuel sensor
+rav404	P0335		Crankshaft position sensor circuit	Battery first: a weak one can set this code (Toyota bulletin T-TT-0010-10); then the sensor and its wiring
+rav404	P0750		Shift solenoid A	Fluid level and wiring first; then possibly the engine computer. Toyota's bulletin on that covers 2001 to 2003, not 2004
+rav404	P0755		Shift solenoid B	Fluid level and wiring first; then possibly the engine computer. Toyota's bulletin on that covers 2001 to 2003, not 2004
+rav404	P0770		Shift solenoid E	Fluid level and wiring first; then possibly the engine computer. Toyota's bulletin on that covers 2001 to 2003, not 2004
+rav404	P2238		Front air-fuel sensor, pump current circuit low	Air-fuel sensor (Toyota bulletin 03604 covers this code), then its wiring
+sebring06	P0171		Mixture too lean (bank 1)	Chrysler bulletin 18-028-08 covers this code on the 2.7L
+sebring06	P0174		Mixture too lean (bank 2)	Chrysler bulletin 18-028-08 covers this code on the 2.7L
+sebring06	P0303		Misfire in cylinder 3	Chrysler bulletin 18-011-06, for 2.7L engines built 2 to 12 December 2005
+sebring06	P0340		Camshaft position sensor circuit	Chrysler bulletin 18-015-09 covers this code on the 2.7L
+sebring06	P0344		Camshaft position sensor, signal drops out	Chrysler bulletin 18-015-09 covers this code on the 2.7L
+smart451	P0410		Secondary air injection fault	Air pump, its fuse and relay, hoses, valve. Reported by an owner of a US car
+smart453	P0491		Secondary air injection, flow too low	Secondary air combination valve. A maker's bulletin extends its warranty to 15 years or 150,000 miles: ask the dealer
+smart453	P2440		Secondary air valve stuck open	Secondary air combination valve. A maker's bulletin extends its warranty to 15 years or 150,000 miles: ask the dealer
+smart453	P2610		Engine-off timer of the engine computer	A weak 12 V battery first
+smart453	P26AB		Changeover valve of the heater shutoff	Valve, corrosion. A maker's bulletin extends its warranty to 10 years or 120,000 miles: ask the dealer
