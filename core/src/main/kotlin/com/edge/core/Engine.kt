@@ -26,7 +26,7 @@ fun createEngine(
 /** Finishes trips that were cut short. Not while an engine is using this folder. */
 fun recoverTrips(folder: File) = recoverPartials(folder, Storage())
 
-private const val LOGGER = "android 0.7.0"
+private const val LOGGER = "android 0.10.0"
 private const val MIN_ROW_S = .04
 private const val GAP_ROW_S = 1.0
 private const val SHOW_S = .25 // The screen gets at most 4 updates a second.
@@ -37,7 +37,7 @@ private const val BATTERY_AFTER_S = 20.0 // Into the trip, and only while the ca
 private const val ENGINE_OFF = "engine off"
 
 /** Measured by the adapter at the plug, for cars whose engine computer does not tell its voltage. */
-private val PLUG_VOLTS = Sensor("ATRV", "VBAT (V)", "Voltage at the plug", 5.0, false)
+internal val PLUG_VOLTS = Sensor("ATRV", "VBAT (V)", "Voltage at the plug", 5.0, false)
 private val STAMP: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
 

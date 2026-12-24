@@ -1,0 +1,6 @@
+[Unit]
+Description=Reconnect Edge Wi-Fi if it is down
+
+[Service]
+Type=oneshot
+ExecStart=/opt/edge-logger/edge-wifi.sh

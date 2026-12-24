@@ -1,0 +1,9 @@
+[Unit]
+Description=Try to send Edge trips every 5 minutes
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.View
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import com.edge.core.Cars
 import com.edge.core.CodeState
@@ -24,6 +25,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import com.edge.core.simulatedTrip
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -41,6 +45,8 @@ class ScreenPictureTest {
     @After fun stop() {
         Runner.stop()
         waitFor(10) { !Runner.live.value.running }
+        // Compose's dispatcher outlives a test. Work left in it here would keep the pages of the next test from ever moving.
+        for (i in 0 until 60) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
 
     private fun waitFor(seconds: Int, done: () -> Boolean): Boolean {
@@ -208,16 +214,87 @@ class ScreenPictureTest {
         screen.pause().stop().destroy()
     }
 
-    /** The analysis of a made-up trip. */
-    @Test fun tripReport() {
-        val report = reportOf(TripReportTest.madeUp(File.createTempFile("trip", ".csv")))
-        RuntimeEnvironment.setQualifiers("w360dp-h1400dp-xhdpi")
+    /** SIMULATED: what can be shared of a trip with video. */
+    @Test fun shareChoices() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
-            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { ReportView(report) } }
+            val films = listOf(Film(File("a.mp4"), "t", 60.0, 120.0, Kept.NO), Film(File("b.mp4"), "t", 120.0, 180.0, Kept.JOLT))
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page { Card { ShareChoices(madeUp(480.0), films) } } } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "share")
+        screen.pause().stop().destroy()
+    }
+
+    /** SIMULATED: everything about one trip on one page. */
+    @Test fun tripReport() {
+        val csv = simulatedTrip(File(System.getProperty("java.io.tmpdir"), "trip-picture"), Cars.EDGE)
+        val report = reportOf(csv)
+        val graphs = Graphs.ofTrip(Guides.EDGE)
+        val samples = samplesOf(csv, Cars.EDGE, graphs)
+        csv.parentFile!!.deleteRecursively()
+        RuntimeEnvironment.setQualifiers("w360dp-h3600dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent {
+            val moments = listOf(Moment(12.0, "Engine started", "coolant 12 °C", Signs.ENGINE), Moment(95.0, "Strong acceleration", "6 s, boost up to 14.2 PSI, 4200 rpm", Signs.GAUGE), Moment(140.0, "Hard stop", "16 km/h slower each second", Signs.CAR, 2))
+            val films = listOf(Film(File("none"), "t", 60.0, 120.0, Kept.NO), Film(File("none"), "t", 120.0, 180.0, Kept.JOLT))
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CompositionLocalProvider(LocalInspectionMode provides true) { ReportView(report, graphs, samples, moments, films, remember { Look(95.0) }) } } }
         }
         waitFor(1) { false }
         picture(screen.get().window.decorView, "report")
+        screen.pause().stop().destroy()
+    }
+
+    private fun page(name: String, size: String, content: @androidx.compose.runtime.Composable () -> Unit): Bitmap {
+        RuntimeEnvironment.setQualifiers(size)
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        screen.get().setContent { EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CompositionLocalProvider(LocalInspectionMode provides true) { content() } } } }
+        waitFor(1) { false }
+        val drawn = picture(screen.get().window.decorView, name)
+        screen.pause().stop().destroy()
+        return drawn
+    }
+
+    /** The first try on the phone was filmed well and could not be looked at. */
+    @Test fun aTryOfTheCameraCanBePlayed() {
+        val film = Film(File("try@1079-11505.mp4"), "try", 1.079, 11.505, Kept.NO)
+        val none = page("try-none", "w360dp-h300dp-xhdpi") { FilmView(emptyList(), remember { Look() }) }
+        assertFalse("no sign to play it", none.sameAs(page("try", "w360dp-h300dp-xhdpi") { FilmView(listOf(film), remember { Look() }) }))
+    }
+
+    /** The pages that open over the others. Drawn with the cloud closed, as it ships, and open. */
+    @Test fun cloudAndHelp() {
+        page("ai-soon", "w360dp-h760dp-xhdpi") { AiScreen(open = false) {} }
+        page("ai-signup", "w360dp-h760dp-xhdpi") { AiScreen(open = true) {} }
+        page("cloud-off", "w360dp-h500dp-xhdpi") { Page { Card { CloudSettings(false, false, {}) {} } } }
+        page("cloud-on", "w360dp-h700dp-xhdpi") { Page { Card { CloudSettings(true, true, {}) {} } } }
+        for (share in listOf(true, false)) page("first-$share", "w320dp-h620dp-xhdpi") { UseText(true, share, false) {} }
+        page("data", "w320dp-h700dp-xhdpi") { DataText(ask = false, open = false) {} }
+        page("help", "w360dp-h700dp-xhdpi") { Page { HelpCard(); PapersCard() } }
+    }
+
+    /** The start of the app, at three moments, and the disk that turns while a trip is read. */
+    @Test fun theLogo() {
+        val seen = listOf(.05f, .55f, 1f).map { at -> page("load-${(at * 100).toInt()}", "w360dp-h800dp-xhdpi") { Logo { at } } }
+        assertFalse(seen[0].sameAs(seen[1]) || seen[1].sameAs(seen[2]))
+        page("load-side", "w800dp-h360dp-land-xhdpi") { Logo { .55f } }
+        val drive = (0..600).map { History.Sample(it.toDouble(), listOf(40 + 35 * sin(it / 40.0))) }
+        page("window", "w360dp-h320dp-xhdpi") { Page { for (part in listOf(Stretch(0.0, 600.0), Stretch(200.0, 150.0), Stretch(590.0, 10.0))) TripWindow(part, 600.0, drive, 0, emptyList(), emptyList(), part.start + 5, {}, {}) } }
+        page("disk", "w60dp-h60dp-xhdpi") { Disk("x") }
+    }
+
+    /** The question must not lie over the logo, and the logo must go by itself. */
+    @Test fun theLogoGoesAndThenTheQuestionComes() {
+        RuntimeEnvironment.setQualifiers("w360dp-h800dp-xhdpi")
+        // Pictures at the pace of a phone. Otherwise the whole animation is over at once.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        assertEquals("a question over the logo", null, org.robolectric.shadows.ShadowDialog.getLatestDialog())
+        assertTrue("no question after the logo", waitFor(10) { org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true })
+        assertFalse("nothing is on before the button", AppSettings(screen.get()).uploadOn)
         screen.pause().stop().destroy()
     }
 
@@ -227,7 +304,7 @@ class ScreenPictureTest {
             RuntimeEnvironment.setQualifiers(size)
             val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
             val view = screen.get().window.decorView
-            waitFor(1) { false }
+            waitFor(3) { false } // The logo goes first.
             val idle = picture(view, "$name-idle")
             screen.get().startDemo()
             assertTrue(name, waitFor(30) { Runner.live.value.state.phase == Phase.RECORDING && Runner.live.value.state.rows > 60 })
@@ -245,7 +322,7 @@ class ScreenPictureTest {
         RuntimeEnvironment.setQualifiers("w360dp-h330dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
-            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page { for (seconds in listOf(754.0, 40_354.0)) TripCard(madeUp(seconds), {}, {}, {}, {}) } } }
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page { for (seconds in listOf(754.0, 40_354.0)) TripCard(madeUp(seconds), seconds > 1000, seconds > 1000, {}, {}, {}, {}) } } }
         }
         waitFor(1) { false }
         picture(screen.get().window.decorView, "recordings")

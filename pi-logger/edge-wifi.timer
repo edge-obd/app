@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Edge Wi-Fi every minute
+
+[Timer]
+OnBootSec=40s
+OnUnitInactiveSec=60s
+
+[Install]
+WantedBy=timers.target

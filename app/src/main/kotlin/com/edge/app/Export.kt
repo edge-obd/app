@@ -2,23 +2,11 @@ package com.edge.app
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
-import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
-
-/** Opens Android's share sheet for one trip. */
-fun shareTrip(context: Context, trip: Trip) {
-    val files = trip.files.map { FileProvider.getUriForFile(context, context.packageName + ".files", it) }
-    val send = Intent(Intent.ACTION_SEND_MULTIPLE)
-        .setType("*/*")
-        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Share trip"))
-}
 
 /**
  * Copies trips to the folder the owner picked. Call off the main thread. Returns the number of files written.

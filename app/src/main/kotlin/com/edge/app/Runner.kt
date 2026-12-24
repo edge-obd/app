@@ -37,6 +37,8 @@ object Runner {
         val car: CarProfile = Cars.EDGE,
         /** The last minutes for the graphs. A real trip's stay until the next start, the demo's go with it. */
         val history: History? = null,
+        /** Nothing runs, but the service waits for the car to move. */
+        val resting: Boolean = false,
     )
 
     private class Run(val demo: Boolean, val car: CarProfile, val onState: (LiveState) -> Unit, val onEnd: () -> Unit) {
@@ -80,6 +82,15 @@ object Runner {
         run.stopping = true
         _live.value = _live.value.copy(stopping = true)
         run.engine.stop()
+    }
+
+    private var resting = false
+
+    /** Only for the screen: the service rests, or no longer does. */
+    @Synchronized
+    fun rest(on: Boolean) {
+        resting = on
+        _live.value = _live.value.copy(resting = on)
     }
 
     /** Asks the running engine for the trouble codes. False when nothing is running. The answer comes in [live]. */
@@ -139,7 +150,7 @@ object Runner {
             if (current !== run) return // Replaced by a newer run, which now owns the screen and the service.
             current = null
             val state = if (fault == null) LiveState() else LiveState(phase = Phase.ERROR, message = fault)
-            _live.value = if (run.demo) Live(state = state) else Live(state = state, car = run.car, history = run.history)
+            _live.value = if (run.demo) Live(state = state, resting = resting) else Live(state = state, car = run.car, history = run.history)
         }
         run.onEnd()
     }

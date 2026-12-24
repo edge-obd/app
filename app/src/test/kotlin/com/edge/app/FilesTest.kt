@@ -68,7 +68,7 @@ class FilesTest {
     }
 
     /** Works on every computer. The next test needs one that writes paths with "/". */
-    @Test fun onlyTheRealTripFolderIsOpenForSharing() {
+    @Test fun onlyRealTripsAndTheirVideoAreOpenForSharing() {
         val context = RuntimeEnvironment.getApplication()
         val open = ArrayList<String>()
         context.resources.getXml(R.xml.shared_files).use { xml ->
@@ -76,7 +76,7 @@ class FilesTest {
                 if (xml.eventType == XmlPullParser.START_TAG && xml.name != "paths") open.add(xml.name + ":" + xml.getAttributeValue(null, "path"))
             }
         }
-        assertEquals(listOf("files-path:trips/"), open)
+        assertEquals(listOf("files-path:trips/", "files-path:films/", "cache-path:manuals/"), open) // The last holds only copies of our own PDFs.
         assertEquals(File(context.filesDir, "trips"), TripStore.realFolder(context))
         assertEquals(File(context.filesDir, "demo"), TripStore.demoFolder(context))
     }

@@ -1,106 +1,97 @@
 <p align="center"><img src="media/icon.png" width="120" alt="Edgetastic icon"></p>
 
-# Edgetastic by EDGE-OBD
+<h1 align="center">Edgetastic by EDGE-OBD</h1>
 
-**Know before it breaks.**
+<p align="center"><b>Know before it breaks.</b></p>
 
-A free, open source Android app that reads your car through a USB OBD2 adapter, shows it on gauges you understand at a glance, records every drive, and looks for changes that may point to a part going bad. **Edgetastic Server** on your computer then compares drive after drive.
-
-It is shared so that others can use it, learn from it and make it better. Nothing is asked in return: no account, no ads, no payment. By itself the app sends nothing anywhere.
+A free Android app that reads your car through an OBD2 adapter and shows it on gauges you understand at a glance. It records your drives and looks for changes that may point to a part going bad.
 
 ![Driving with Edgetastic](media/drive-sideways.gif)
 
 <sub>Pictures show demo data.</sub>
 
+**[Install](docs/INSTALL.md)** · **[User guide](docs/USER_GUIDE.md)** · **[User guide as PDF](docs/pdf/Edgetastic_User_Guide.pdf)**
+
+## Why it is different
+
+- **Asked against arrived.** The engine asks for boost and fuel pressure. You see what it asked for next to what it got. A gap that stays open is the story.
+- **Your car against its own past.** New trips are compared with the first ones of the same car, not with an average of other cars.
+- **It only reads.** It cannot clear a code, reset, program or switch anything. Each car has a fixed list of permitted requests, and no setting or file can add to it. [How that works](docs/SAFETY.md)
+
+Open source, no account, no ads, no payment.
+
 ## Gauges that explain themselves
 
-You do not have to know the right number. The needle, the colors and the marker tell you.
-
-**Blue is cold. Green is right. Amber is a warning. Red means act.** Only the zone the needle is in lights up, and the whole face glows when it matters.
+Blue is cold, green is right, amber is a warning, red means act.
 
 ![Coolant gauge: cold, right, getting hot, too hot](media/gauge-coolant.gif)
 
-**What was asked, and what arrived.** The chrome marker is what the engine wants. The needle is what it gets. A gap that stays open is the story.
-
-![Boost gauge: marker and needle](media/gauge-boost.gif)
-
-**Balance.** Straight up means nothing to correct. A lean to either side shows which way the engine has to help itself.
-
-![Fuel trim gauge: balanced, adding, taking away](media/gauge-trim.gif)
-
-**Slip you cannot feel yet.** Blue while the transmission slips on purpose. Once it locks, the needle belongs in the green. Amber and red show up only when it slips although it should hold.
-
-![Slip gauge: pulling away, locked, slipping](media/gauge-slip.gif)
-
-**A pump that keeps up.** Marker and needle climb together. When the needle falls behind, look at the fuel pump before the engine runs lean.
-
-![Fuel rail gauge: idle, full load, falling behind](media/gauge-rail.gif)
-
-## Very early. Read this first
-
-- The project is **EDGE-OBD**. The app and the server are called **Edgetastic**.
-- It started with **one car**, a 2017 Ford Edge 2.0L EcoBoost. Version 0.4.0 read that car, parked and on a short ride, through a laptop placed between the adapter and the phone.
-- **The adapter plugged straight into the phone has not been tried in the car yet.** Everything since 0.4.0 is tested against a simulated car and adapter only.
-- The warnings are hints where to look first. They are not a diagnosis, and no failure date is ever given.
-- Do not look at the phone while you drive.
-
-## What it does
-
-Six pages. Slide between them with a finger, or tap a name. While the car moves only the gauges are there.
-
 | | |
 |---|---|
-| Gauges | six dials chosen for the car: coolant, transmission, boost with its target, converter slip, fuel rail, fuel trim |
-| Readings | live graphs of pairs that belong together, such as boost and its target |
-| Trips | records every drive to a plain CSV file on the phone |
-| Trip analysis | goes through a drive and says what looked odd, and where in the car that is |
-| Health | compares new trips with the car's own past |
-| Codes | reads trouble codes, freeze frame and the car's own test results |
+| ![Boost gauge: marker and needle](media/gauge-boost.gif)<br>**Boost.** The chrome marker is what the engine wants, the needle what the turbo delivers. | ![Fuel rail gauge: idle, full load, falling behind](media/gauge-rail.gif)<br>**Fuel rail.** When the needle falls behind, look at the fuel pump before the engine runs lean. |
+| ![Slip gauge: pulling away, locked, slipping](media/gauge-slip.gif)<br>**Slip you cannot feel yet.** Blue while the transmission slips on purpose, amber and red when it should hold. | ![Fuel trim gauge: balanced, adding, taking away](media/gauge-trim.gif)<br>**Fuel trim.** Straight up means nothing to correct. A lean shows which way the engine has to help itself. |
 
-| Gauges | Graphs |
+## Six pages
+
+| Page | What it does |
 |---|---|
-| ![Gauges upright](media/drive-upright.gif) | ![Graphs](media/readings.gif) |
+| Drive | the gauges, chosen for your car. While the car moves this is the only page |
+| Readings | live graphs of readings that belong together |
+| Trips | every drive, recorded by itself. What stood out, all graphs on one timeline, and dashcam video if you want it |
+| Health | how the car changes from trip to trip, and what service is due |
+| Codes | trouble codes in plain words, and where to look first |
+| Settings | car, adapter, recording, sharing, and a demo that needs no car |
 
-| Trouble codes, and where to look | How the car changes over time |
-|---|---|
-| ![Codes page](media/codes.png) | ![Health page](media/health.png) |
+| Drive | Readings | Codes | Health |
+|---|---|---|---|
+| ![Drive page upright](media/drive-upright.gif) | ![Readings page with graphs](media/readings.gif) | ![Codes page](media/codes.png) | ![Health page](media/health.png) |
 
-## Edgetastic Server: the bigger picture
+## Very early
 
-One drive says little. Many drives of the same car say a lot. Edgetastic Server is a small program for your own computer. Give it the drives from the phone, and it learns what is usual for your car, says what has changed, where in the car that points to, and what to look at first.
-
-![Drive after drive](media/server-trends.png)
-
-![One drive on one timeline](media/server-drive.png)
-
-What it can do now, and what not yet: [edgetastic-server](edgetastic-server/README.md). It is the basic version and will grow.
-
-## It only reads
-
-The app can never clear a code, reset, program or switch anything in the car. Each car has a fixed list of permitted read requests, and anything else is refused before it reaches the adapter. No setting and no file can add to that list. See [docs/SAFETY.md](docs/SAFETY.md).
+- Only version 0.4.0 has read a real car: a 2017 Ford Edge, parked and on a short ride, through a laptop between adapter and phone.
+- The adapter plugged **straight into the phone has not been tried in the car**.
+- Everything newer, such as recording by itself and the dashcam, has only been tested without a real car. That is what SIMULATED means on this page.
+- Warnings are hints where to look first. They are no diagnosis, and there is never a failure date.
+- **Never look at the phone while you drive.**
 
 ## What you need
 
-1. An Android phone, version 8 or newer, with USB host (OTG) support.
-2. A USB OBD2 adapter with an ELM327 compatible chip and an FTDI serial chip. The one used here is an **OBDLink SX**. Its maker listed it as out of stock on 2026-12-24. The **OBDLink EX** is the maker's current one for Fords and should work the same way, but nobody here has tried it.
+1. An Android phone, version 8 or newer, with USB host (OTG).
+2. A USB OBD2 adapter with an ELM327 compatible chip and an FTDI serial chip. Used here: the OBDLink SX. Bluetooth is built in, but SIMULATED only.
 3. A USB-A to USB-C **OTG** adapter. A plain charging adapter will not do.
 
-No special hardware is needed. A small ESP32-S3 dongle is an idea for later: [docs/HARDWARE.md](docs/HARDWARE.md).
-
-Please be careful with cheap clone adapters. Many lose characters or pretend to be a newer chip than they are.
+No ready-made download yet: for now you [build the app yourself](docs/INSTALL.md). Other adapters, prices and why to avoid cheap clones: [hardware](docs/HARDWARE.md).
 
 ## Cars
 
 | Car | State |
 |---|---|
-| 2017 Ford Edge 2.0L EcoBoost | the first car. Standard readings plus 57 of Ford's own |
-| 2004 Toyota RAV4 2.4L | being worked on. SIMULATED only |
-| 2006 Chrysler Sebring V6 | being worked on. SIMULATED only |
-| 2006 Saab 9-3 2.0T | being worked on. Its engine computer has answered this adapter in another program, not in this app |
-| Smart fortwo, petrol | in the app. SIMULATED only. **Never plug this into an electric Smart** |
-| Any other car | standard readings and codes. SIMULATED only |
+| 2017 Ford Edge 2.0L EcoBoost | the first car, read by 0.4.0. Standard readings plus 57 of Ford's own, 7 of them not tried on the car yet |
+| 2004 Toyota RAV4 2.4L | SIMULATED only |
+| 2006 Chrysler Sebring V6 | SIMULATED only |
+| 2006 Saab 9-3 2.0T | SIMULATED only. Its engine computer has answered this adapter in another program |
+| Smart fortwo 2008 to 2017, petrol | SIMULATED only. **Never plug this into an electric Smart** |
+| Any other car with an OBD2 plug | standard readings and codes. SIMULATED only |
 
-Notes about each car, its usual failures and how readings might show them are being collected and will be shared later, together with links to other people's projects for their own cars.
+You know a car well? [Open an issue](https://github.com/edge-obd/app/issues), no code needed. A collection of what usually breaks on each car comes later.
+
+## Sharing and privacy
+
+The first screen asks whether you want to share your drives with EDGE-OBD, to help see failures coming. **The switch stands on there.** Turn it off, there or later in Settings, and your trips stay on your phone.
+
+- Each trip is cleaned on the phone first: no exact time, no odometer. What "anonymized" means, honestly: [cloud terms](docs/TERMS.md).
+- Videos are never sent to EDGE-OBD.
+- You can send whole trips to your own **private** GitHub repository or your own server instead.
+
+**EDGE-OBD AI** is coming soon: a model that learns from many cars and looks at your drive. Nothing of it runs yet.
+
+## Edgetastic Server
+
+One drive says little, many drives of the same car say a lot. This small program for your own computer learns what is usual for your car from the drives you add, then says what changed and what to look at first. Still basic: [what it can and cannot do](edgetastic-server/README.md).
+
+![Drive after drive](media/server-trends.png)
+
+![One drive on one timeline](media/server-drive.png)
 
 ## Build it
 
@@ -111,14 +102,15 @@ JDK 17 and the Android SDK (platform 35), then:
 ./gradlew test
 ```
 
-## How it is put together
+## More documents
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, how another car is added, and how phones, a Raspberry Pi or a dongle fit in.
-
-## Not connected with Ford or Edge Products
-
-This is a hobby project. It has nothing to do with Ford Motor Company, with Edge Products, or with any adapter maker. Car and brand names only say what the software was tried with.
+- [Architecture](docs/ARCHITECTURE.md), with how to add a car, and [helping](CONTRIBUTING.md)
+- As PDF, also inside the app under Settings: [install guide](docs/pdf/Edgetastic_Install_Guide.pdf), [terms and privacy](docs/pdf/Edgetastic_Terms_and_Privacy.pdf)
+- [Terms of use](docs/TERMS_OF_USE.md), [privacy](docs/PRIVACY.md), [security](docs/SECURITY.md)
+- [Pi logger](pi-logger/README.md): an earlier recorder for the Raspberry Pi, paused, SIMULATED only
 
 ## Licence
 
-Code: [MIT](LICENSE). Some data comes from others under their own terms: [NOTICE.md](NOTICE.md). There is no warranty. You use it at your own risk.
+© 2026 **Revapple Labs**, owner of EDGE-OBD and Edgetastic. Code: [MIT](LICENSE). Some data comes from others under their own terms: [NOTICE.md](NOTICE.md). No warranty, use at your own risk.
+
+Not connected with Ford Motor Company, Edge Products or any adapter maker. Car and brand names only say what the software was made for or tried with.

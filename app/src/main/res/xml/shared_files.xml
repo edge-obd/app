@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only real trips can be shared. The demo folder is left out on purpose. -->
+<!-- Only real trips and their video can be shared, and only what the owner picks. The demo folder is left out on purpose. -->
 <paths>
     <files-path name="trips" path="trips/" />
+    <files-path name="films" path="films/" />
+    <cache-path name="manuals" path="manuals/" />
 </paths>

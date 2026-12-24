@@ -16,6 +16,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,6 +39,8 @@ interface Actions {
     fun stopDemo()
     fun askNotifications()
     fun sharingChanged()
+    /** Asks for the camera when that is needed, then starts the dashcam if the owner wants it. */
+    fun dashcamChanged()
 
     /** Reads the trouble codes over the running connection. Only reading: the app cannot clear them. */
     fun readCodes()
@@ -46,6 +52,8 @@ class MainActivity : ComponentActivity(), Actions {
     private var asked: String? = null // The device we already asked about, so a No is not asked again and again.
     private val notificationAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val bluetoothAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkAdapter() }
+
+    private val cameraAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) { DashcamService.start(this) }
 
     private val usbEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = checkAdapter()
@@ -69,7 +77,13 @@ class MainActivity : ComponentActivity(), Actions {
             }
             UploadJob.schedule(this)
         }
-        setContent { EdgeApp(adapter, this) }
+        val first = savedInstanceState == null && !Runner.live.value.running
+        setContent {
+            // The app already works underneath. Questions wait, because they would lie on top.
+            var loading by rememberSaveable { mutableStateOf(first) }
+            EdgeApp(adapter, this, ready = !loading)
+            if (loading) LoadScreen { loading = false }
+        }
     }
 
     /** The phone's own bars are hidden. A swipe from the edge brings them back for a moment. */
@@ -97,13 +111,20 @@ class MainActivity : ComponentActivity(), Actions {
     /** Plugging the adapter in means the owner wants a recording, even after an earlier Stop. */
     private fun noteAttached(intent: Intent) {
         val old = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED && !old) Runner.stoppedByOwner = false
+        if (intent.action != UsbManager.ACTION_USB_DEVICE_ATTACHED || old) return
+        Runner.stoppedByOwner = false
+        checkAdapter() // Behind a locked screen there is no [onResume].
     }
 
     override fun onResume() {
         super.onResume()
         // On the screen now, so Android allows the recording service to start.
         checkAdapter()
+        DashcamService.start(this) // The camera too is given only to what starts now.
+    }
+
+    override fun dashcamChanged() {
+        if (Dashcam.allowed(this)) DashcamService.start(this) else cameraAnswer.launch(Manifest.permission.CAMERA)
     }
 
     override fun onStart() {

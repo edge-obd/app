@@ -17,7 +17,14 @@ class TripReport(
     val odometerKm: Double? = null,
     /** For comparing trips. What this trip could not show is left out. */
     val values: Map<Metric, Double> = emptyMap(),
-)
+    val seconds: Double = 0.0,
+    val topSpeed: Double? = null,
+    /** When, and how many km/h were lost each second. */
+    val hardStops: List<Pair<Double, Double>> = emptyList(),
+) {
+    /** With what the trouble codes say, in front. */
+    fun with(more: List<Finding>) = TripReport(more + findings, charts, km, odometerKm, values, seconds, topSpeed, hardStops)
+}
 
 /** A limit counts only when it was passed for this long in total, as on the Drive screen. */
 private const val COUNTS_S = 5.0
@@ -130,6 +137,9 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
     val own = if (guide.ownReadings) OwnChecks(guide) else null
     val shifts = guide.gearbox?.let { ShiftChecks(it) }
     val timer = BoostTimer()
+    val stops = HardStops()
+    val hardStops = ArrayList<Pair<Double, Double>>()
+    val speedMark = if (header.last() == "FRESHMASK (bits)") place["VSS (km/h)"]?.minus(1) else null
     val rises = ArrayList<Double>()
     val atTurbo = "TCBP (kPa)" in place && "TCBP_DSD (kPa)" in place
     var last: Double? = null
@@ -176,6 +186,7 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
 
         val kmh = read("VSS (km/h)")
         speed.add(time, kmh)
+        if (kmh != null && (speedMark == null || fresh(cells.last(), speedMark))) stops.add(time, kmh)?.let { hardStops += time to it }
         if (kmh != null) distance += kmh * step / 3600
         if (engineOn && kmh != null && kmh < 2) standing += step
         general.add(step, engineOn, kmh, read("AAT (°C)"), read("BARO (kPa)"))
@@ -309,5 +320,6 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
             trans.max?.takeIf { warmedUp }?.let { Metric.TRANS_TOP to it },
             misses?.let { Metric.MISSES to it },
         ).toMap() + own?.values().orEmpty(),
+        end, speed.max, hardStops,
     )
 }

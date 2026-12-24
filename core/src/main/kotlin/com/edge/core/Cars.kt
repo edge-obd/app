@@ -44,6 +44,7 @@ class CarProfile internal constructor(
     internal val hasBattery: Boolean = false,
     /** What the owner must know before plugging in. */
     val warning: String? = null,
+    val cylinders: Int = 4,
 ) {
     internal val keys: Set<String> = ways.flatMap { it.groups }.flatMapTo(LinkedHashSet()) { it.second }
     val hasOwn: Boolean get() = own.isNotEmpty()
@@ -104,6 +105,9 @@ class CarProfile internal constructor(
         if (spec.parts.isEmpty()) return listOf(Sensor(key, spec.header, spec.name, interval, spec.unproven))
         return spec.parts.map { Sensor(it.column, it.header, it.name, interval, false) }
     }
+
+    /** The reading behind each column of this car's trips. The maker's own ones win, as in the recorder. */
+    val columnsByHeader: Map<String, Sensor> by lazy { ((keys + own.keys).flatMap { columns(it, 0.0) } + listOfNotNull(PLUG_VOLTS.takeIf { plugVolts })).associateBy { it.header } }
 
     override fun toString() = name
 }
@@ -177,6 +181,7 @@ object Cars {
     val SEBRING = CarProfile(
         id = "sebring06",
         name = "2006 Chrysler Sebring V6",
+        cylinders = 6,
         filePrefix = "Sebring",
         tried = SIMULATED_ONLY,
         ways = listOf(Way(J1850, olderSetup("ATTP2") + WAIT, BASIC)),

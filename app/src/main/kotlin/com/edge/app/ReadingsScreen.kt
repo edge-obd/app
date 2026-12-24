@@ -84,7 +84,7 @@ fun ReadingsScreen(live: Runner.Live) {
                 val from = first
                 first += graph.traces.size
                 if (shown.any { sample -> graph.traces.indices.any { sample.values[from + it] != null } })
-                    item(key = graph.title) { GraphTile(graph, from, shown, newest, length, at, live.running) { picked = it } }
+                    item(key = graph.title) { GraphTile(graph, from, shown, newest, length, at, "${ago(length)} ago", if (live.running) "now" else "end") { picked = it } }
             }
         }
         if (sensors.isNotEmpty()) item(key = "all") { Text("All readings", Modifier.padding(top = 10.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold) }
@@ -108,7 +108,7 @@ fun ReadingsScreen(live: Runner.Live) {
 private fun ago(seconds: Double) = if (seconds < 90) "${show(seconds)} s" else "${show(seconds / 60, 1).removeSuffix(".0")} min"
 
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
+internal fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
     Text(
         text,
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50)).background(if (on) Ink.grey else Ink.tile)
@@ -117,10 +117,13 @@ private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** The values of [at], or the newest ones, then the lines. */
+/** The values of [at], or the newest ones, then the lines. [left] and [right] say which times the ends are. */
 @Composable
-private fun GraphTile(graph: Graph, first: Int, samples: List<History.Sample>, newest: Double, length: Double, at: Double?, running: Boolean, onPick: (Double) -> Unit) {
-    val now = if (at == null) samples.last() else nearest(samples, at)
+internal fun GraphTile(
+    graph: Graph, first: Int, samples: List<History.Sample>, newest: Double, length: Double, at: Double?, left: String, right: String,
+    onPick: (Double) -> Unit,
+) {
+    val now = if (at == null) samples.lastOrNull() else nearest(samples, at)
     Column(Modifier.fillMaxWidth().background(Ink.tile, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
         Text(graph.title + if (graph.unit.isEmpty()) "" else ", ${graph.unit}", color = Ink.dim, fontSize = 14.sp)
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
@@ -137,12 +140,17 @@ private fun GraphTile(graph: Graph, first: Int, samples: List<History.Sample>, n
                 }
             }
         }
-        Lines(graph, first, samples, newest, length, at, running, onPick)
+        Lines(graph, first, samples, newest, length, at, left, right, onPick)
     }
 }
 
 @Composable
-private fun Lines(graph: Graph, first: Int, samples: List<History.Sample>, newest: Double, length: Double, at: Double?, running: Boolean, onPick: (Double) -> Unit) {
+private fun Lines(
+    graph: Graph, first: Int, samples: List<History.Sample>, newest: Double, length: Double, at: Double?, from: String, to: String, onPick: (Double) -> Unit,
+) {
+    // Of a long time only as many points as can be seen, the highest and lowest always among them.
+    val drawn = remember(samples, first) { thin(samples, first until first + graph.traces.size) }
+    val gap = if (drawn.size == samples.size) History.GAP_S else maxOf(History.GAP_S, 1.5 * length / THIN)
     val measurer = rememberTextMeasurer()
     val small = TextStyle(color = Ink.dim, fontSize = 11.sp)
     val scale = Scale.of(samples.flatMap { s -> graph.traces.indices.mapNotNull { s.values[first + it] } }, graph.span)
@@ -154,7 +162,7 @@ private fun Lines(graph: Graph, first: Int, samples: List<History.Sample>, newes
         onPick(newest - length * (1 - share))
     }
     Canvas(
-        Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Graph of ${graph.title}, last ${ago(length)}" }
+        Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Graph of ${graph.title}, $from to $to" }
             .pointerInput(Unit) { detectTapGestures { pick(it.x, size.width, 8.dp.toPx()) } }
             // Held first, then moved: a quick stroke slides to the next page.
             .pointerInput(Unit) {
@@ -170,8 +178,8 @@ private fun Lines(graph: Graph, first: Int, samples: List<History.Sample>, newes
             drawLine(GRID, Offset(start, y(value)), Offset(size.width, y(value)), 1.dp.toPx())
             drawText(text, topLeft = Offset(left - text.size.width.toFloat(), y(value) - text.size.height / 2f))
         }
-        val oldest = measurer.measure("${ago(length)} ago", small)
-        val end = measurer.measure(if (running) "now" else "end", small)
+        val oldest = measurer.measure(from, small)
+        val end = measurer.measure(to, small)
         drawText(oldest, topLeft = Offset(start, size.height - oldest.size.height))
         drawText(end, topLeft = Offset(size.width - end.size.width, size.height - end.size.height))
 
@@ -179,11 +187,11 @@ private fun Lines(graph: Graph, first: Int, samples: List<History.Sample>, newes
             val path = Path()
             var before: History.Sample? = null
             var last: Offset? = null
-            for (sample in samples) {
+            for (sample in drawn) {
                 val value = sample.values[first + i]
                 if (value == null) { before = null; continue }
                 val spot = Offset(x(sample.at), y(value))
-                val joined = before != null && sample.at - before.at <= History.GAP_S
+                val joined = before != null && sample.at - before.at <= gap
                 if (joined) path.lineTo(spot.x, spot.y) else path.moveTo(spot.x, spot.y)
                 before = sample
                 last = spot

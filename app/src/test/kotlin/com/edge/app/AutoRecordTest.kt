@@ -1,0 +1,182 @@
+package com.edge.app
+
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.os.BatteryManager
+import android.os.Looper
+import com.edge.core.LiveState
+import com.edge.core.Phase
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBluetoothDevice
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSensor
+
+/** A phone that stays in the car. SIMULATED: no real car, adapter or motion. The engine is held still so that only the service is tested. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AutoRecordTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val lx = Paired("OBDLink LX", "00:04:3E:00:00:01")
+    private var service: ServiceController<RecordService>? = null
+
+    @Before fun adapterInTheCar() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        val radio = BluetoothAccess.adapter(context)!!
+        shadowOf(radio).setEnabled(true)
+        shadowOf(radio).setBondedDevices(setOf(ShadowBluetoothDevice.newInstance(lx.address).also { shadowOf(it).setName(lx.name); shadowOf(it).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC) }))
+        AppSettings(context).bluetooth = lx
+        val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        shadowOf(sensors).addSensor(ShadowSensor.newInstance(Sensor.TYPE_SIGNIFICANT_MOTION))
+    }
+
+    @After fun off() {
+        service?.destroy()
+        Runner.stop()
+        until("ended") { !Runner.live.value.running }
+        Runner.stoppedByOwner = false
+        AppSettings(context).bluetooth = null
+        AppSettings(context).autoRecord = true
+    }
+
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!done()) {
+            assertTrue(what, System.currentTimeMillis() < end)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+    }
+
+    private fun later(minutes: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(minutes))
+
+    private fun begin(): RecordService = Robolectric.buildService(RecordService::class.java, Intent(context, RecordService::class.java)).also { service = it }.create().startCommand(0, 1).get()
+
+    private fun awake() = ShadowPowerManager.getLatestWakeLock().isHeld
+    private fun charger(on: Boolean) = context.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, if (on) 1 else 0))
+
+    /** What the engine tells every few seconds while it waits. */
+    private fun RecordService.waits() {
+        onState(LiveState(Phase.WAITING))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun aParkedCarIsLeftAloneAndWatchedAgainWhenPowerComesBack() {
+        val it = begin()
+        it.waits()
+        assertTrue(awake())
+        later(11)
+        it.waits()
+        until("rests") { Runner.live.value.resting }
+        assertFalse("the phone may sleep", awake())
+        assertFalse(Runner.live.value.running)
+        assertFalse("the service stays", shadowOf(it).isStoppedBySelf)
+        assertEquals("Parked. Records by itself when the car drives.", statusText(Runner.live.value, false, AdapterStatus.READY))
+
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(Runner.live.value.running)
+        assertFalse(Runner.live.value.resting)
+        assertTrue(awake())
+
+        it.waits()
+        later(4) // A false alarm is over sooner.
+        it.waits()
+        until("rests again") { Runner.live.value.resting }
+        assertFalse(awake())
+    }
+
+    @Test fun aTripIsNeverEndedByTheRest() {
+        val it = begin()
+        it.onState(LiveState(Phase.RECORDING))
+        later(600)
+        it.onState(LiveState(Phase.RECORDING))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(Runner.live.value.running && !Runner.live.value.stopping)
+        it.waits()
+        assertTrue("a stop counts from its own start", awake())
+        later(9)
+        it.waits()
+        assertFalse(Runner.live.value.resting || Runner.live.value.stopping)
+    }
+
+    @Test fun onItsChargerThePhoneWatchesThroughANight() {
+        charger(true)
+        val it = begin()
+        it.waits()
+        later(11 * 60)
+        it.waits()
+        assertTrue(awake() && Runner.live.value.running && !Runner.live.value.stopping)
+        later(2 * 60)
+        it.waits()
+        until("rests") { Runner.live.value.resting }
+        charger(false)
+    }
+
+    @Test fun anAdapterThatComesAndGoesDoesNotKeepThePhoneAwake() {
+        val it = begin()
+        for (minute in 1..12) {
+            it.onState(LiveState(if (minute % 2 == 0) Phase.NO_ADAPTER else Phase.WAITING))
+            later(1)
+        }
+        until("rests") { Runner.live.value.resting }
+        assertFalse(awake())
+    }
+
+    @Test fun stopEndsTheRestToo() {
+        val it = begin()
+        it.waits()
+        later(11)
+        it.waits()
+        until("rests") { Runner.live.value.resting }
+        it.onStartCommand(Intent(context, RecordService::class.java).setAction(RecordService.ACTION_STOP), 0, 2)
+        assertFalse(Runner.live.value.resting)
+        assertTrue(shadowOf(it).isStoppedBySelf)
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("the owner said stop", Runner.live.value.running)
+    }
+
+    @Test fun afterThePhoneRestartsOnlyWithAnAdapterAndTheOwnersWish() {
+        fun started(action: String): Boolean {
+            StartReceiver().onReceive(context, Intent(action))
+            return shadowOf(RuntimeEnvironment.getApplication()).nextStartedService?.component?.className == RecordService::class.java.name
+        }
+        assertTrue(started(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(started(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertFalse(started(Intent.ACTION_TIME_CHANGED))
+        AppSettings(context).autoRecord = false
+        assertFalse(started(Intent.ACTION_BOOT_COMPLETED))
+        AppSettings(context).autoRecord = true
+        AppSettings(context).bluetooth = null
+        assertFalse("no adapter", started(Intent.ACTION_BOOT_COMPLETED))
+    }
+
+    @Test fun oneWakeIsEnough() {
+        var woken = 0
+        val wakeups = Wakeups(context) { woken++ }
+        wakeups.on()
+        wakeups.on()
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, woken)
+        wakeups.off()
+    }
+}

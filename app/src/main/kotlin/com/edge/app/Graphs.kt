@@ -20,10 +20,13 @@ private val COOLANT = Trace("Coolant") { _, d -> d.coolant.value }
 private val TRANSMISSION = Trace("Transmission") { _, d -> d.trans.value }
 private val INTAKE = Trace("Intake air") { _, d -> d.intake }
 private val TRIM = Graph("Fuel trim", "%", 1, 10.0, Trace("Short-term") { _, d -> d.trimShort }, Trace("Long-term") { _, d -> d.trimLong })
-private val THROTTLE = Graph("Throttle and load", "%", 0, 40.0, Trace("Throttle") { s, _ -> s.reading("TP (%)").value }, Trace("Engine load") { _, d -> d.load })
+private val THROTTLE = Graph("Throttle and load", "%", 0, 40.0, Trace("Throttle") { s, _ -> s.reading("TP (%)").value ?: s.reading("TP_REL (%)").value }, Trace("Engine load") { _, d -> d.load })
 private val ENGINE = Graph("Engine speed", "rpm", 0, 1000.0, Trace("Engine") { _, d -> d.rpm })
 private val SPEED = Graph("Road speed", "km/h", 0, 20.0, Trace("Speed") { _, d -> d.speed })
 private val SPARK = Graph("Spark timing", "°", 0, 20.0, Trace("Before top center") { _, d -> d.spark })
+
+private val SLIP = Graph("Converter slip", "rpm", 0, 100.0, Trace("Slip") { _, d -> d.slip.value }, Trace("Target") { _, d -> d.slipTarget })
+private val VOLTS = Graph("Voltage", "V", 1, 2.0, Trace("Battery") { _, d -> d.volts })
 
 /** Nine or ten readings for each car, the most telling ones first. */
 object Graphs {
@@ -47,8 +50,12 @@ object Graphs {
     )
     val OTHER = listOf(
         Graph("Temperatures", "°C", 0, 20.0, COOLANT, INTAKE), TRIM, ENGINE, THROTTLE, SPARK, SPEED,
-        Graph("Voltage", "V", 1, 2.0, Trace("Battery") { _, d -> d.volts }),
+        VOLTS,
     )
+
+    /** For a finished trip: what the Readings page draws, and what else has a dial or is always worth a look back. */
+    fun ofTrip(guide: CarGuide): List<Graph> =
+        guide.graphs + listOfNotNull(SLIP.takeIf { Show.CONVERTER_SLIP in guide.dials }, VOLTS).filter { more -> guide.graphs.none { it.title == more.title } }
 }
 
 /** The last minutes of the graphs, kept while the trip is recorded and shown until the next one starts. Written by the engine thread. */
@@ -100,3 +107,21 @@ class Scale(val low: Double, val high: Double, val step: Double) {
 
 /** The sample nearest to a moment, or null when there is none close by. */
 fun nearest(samples: List<History.Sample>, at: Double): History.Sample? = samples.minByOrNull { abs(it.at - at) }?.takeIf { abs(it.at - at) <= History.GAP_S }
+
+/** How many pieces a line is cut into at most. */
+internal const val THIN = 250
+
+/** Fewer points for the same picture: of each piece the ends, the highest, the lowest and the first missing one of each of the [traces]. */
+internal fun thin(samples: List<History.Sample>, traces: IntRange): List<History.Sample> {
+    if (samples.size <= THIN * 3) return samples
+    return samples.chunked((samples.size + THIN - 1) / THIN).flatMap { piece ->
+        val keep = sortedSetOf(0, piece.lastIndex)
+        for (trace in traces) {
+            val there = piece.indices.filter { piece[it].values[trace] != null }
+            there.minByOrNull { piece[it].values[trace]!! }?.let(keep::add)
+            there.maxByOrNull { piece[it].values[trace]!! }?.let(keep::add)
+            piece.indexOfFirst { it.values[trace] == null }.takeIf { it >= 0 }?.let(keep::add)
+        }
+        keep.map { piece[it] }
+    }
+}

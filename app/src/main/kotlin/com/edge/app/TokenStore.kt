@@ -10,23 +10,23 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Keeps the server token encrypted with a key that never leaves the phone's Keystore. */
-class TokenStore(context: Context) {
+/** Keeps a key encrypted with another one that never leaves the phone's Keystore: the one for the owner's own server or repository, or [CLOUD]. */
+class TokenStore(context: Context, private val entry: String = OWN) {
     private val saved = context.applicationContext.getSharedPreferences("token", Context.MODE_PRIVATE)
 
-    val exists: Boolean get() = saved.contains(ENTRY)
+    val exists: Boolean get() = saved.contains(entry)
 
     /** Throws when the phone's Keystore fails. */
     fun save(token: String) {
         val cipher = Cipher.getInstance(METHOD)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(token.toByteArray())
-        saved.edit().putString(ENTRY, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        saved.edit().putString(entry, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
     }
 
     /** Null when there is none or it can no longer be read, for example after moving to a new phone. */
     fun load(): String? {
-        val text = saved.getString(ENTRY, null) ?: return null
+        val text = saved.getString(entry, null) ?: return null
         return try {
             val sealed = Base64.decode(text, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(METHOD)
@@ -37,7 +37,7 @@ class TokenStore(context: Context) {
         }
     }
 
-    fun clear() = saved.edit().remove(ENTRY).apply()
+    fun clear() = saved.edit().remove(entry).apply()
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
@@ -52,11 +52,12 @@ class TokenStore(context: Context) {
         return maker.generateKey()
     }
 
-    private companion object {
-        const val STORE = "AndroidKeyStore"
-        const val ALIAS = "edge_server_token"
-        const val METHOD = "AES/GCM/NoPadding"
-        const val ENTRY = "sealed"
-        const val IV_BYTES = 12
+    companion object {
+        const val OWN = "sealed"
+        const val CLOUD = "sealed_cloud"
+        private const val STORE = "AndroidKeyStore"
+        private const val ALIAS = "edge_server_token"
+        private const val METHOD = "AES/GCM/NoPadding"
+        private const val IV_BYTES = 12
     }
 }

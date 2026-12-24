@@ -1,5 +1,6 @@
 package com.edge.core
 
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -169,4 +170,26 @@ internal class DemoDrive(private val car: CarProfile) {
             124.0 to 108.0, 130.0 to 98.0, 176.0 to 98.0, 188.0 to 74.0, 206.0 to 74.0, 217.0 to 0.0, ROUND to 0.0,
         )
     }
+}
+
+/** SIMULATED: a finished trip of the demo's drive, two rows each second. Only for looking at in the app. The folder holds nothing else and is emptied first. */
+fun simulatedTrip(folder: File, car: CarProfile, seconds: Int = 480): File {
+    folder.deleteRecursively()
+    folder.mkdirs()
+    val drive = DemoDrive(car)
+    fun values(t: Double) = drive.at(t).let { it + (PLUG_VOLTS.id to it.getValue("0142")) }
+    val known = values(0.0).keys
+    val sensors = car.columnsByHeader.values.filter { it.id in known }
+    val name = "${car.filePrefix}_USB_DEMO_00000000"
+    val all = java.math.BigInteger.ONE.shiftLeft(sensors.size) - java.math.BigInteger.ONE // Every reading is read anew in every row.
+    val csv = File(folder, "$name.csv")
+    csv.bufferedWriter().use { out ->
+        out.write((listOf("Time (s)") + sensors.map { it.header } + "FRESHMASK (bits)").joinToString(",") + "\r\n")
+        for (row in 0..seconds * 2) {
+            val values = values(row / 2.0)
+            out.write((listOf(numberText(row / 2.0)) + sensors.map { cell(it.id, values.getValue(it.id)) } + all.toString()).joinToString(",") + "\r\n")
+        }
+    }
+    File(folder, "$name.json").writeText(toJson(mapOf("id" to name, "car" to car.id, "seconds" to seconds.toDouble(), "rows" to seconds * 2 + 1, "ended" to "simulated")))
+    return csv
 }

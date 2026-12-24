@@ -1,0 +1,4 @@
+# Send short OBD replies on at once instead of waiting up to 16 ms.
+ACTION=="add|bind", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"
+# Keep ModemManager from probing the OBD adapter as if it were a phone modem.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0403", ENV{ID_MM_DEVICE_IGNORE}="1"

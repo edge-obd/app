@@ -11,6 +11,12 @@ import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
+/** WAITING: has its name there, but the cloud has not confirmed it. OUT: deleted there or refused, and not to be sent again. */
+enum class InCloud { WAITING, SENT, OUT }
+
+/** What a trip is called in the cloud. */
+data class CloudMark(val name: String, val state: InCloud)
+
 /** One finished trip: the CSV and, next to it, its JSON details. */
 data class Trip(
     val csv: File,
@@ -20,6 +26,7 @@ data class Trip(
     val rows: Int?,
     val ended: String?,
     val uploaded: Boolean,
+    val cloud: CloudMark? = null,
 ) {
     val id: String get() = csv.nameWithoutExtension
     val car: CarProfile get() = Cars.ofFile(csv.name)
@@ -40,6 +47,7 @@ class TripStore(private val folder: File) {
         trip.info?.delete()
         studyFiles(trip.csv).forEach { it.delete() }
         uploadedMark(trip).delete()
+        cloudMark(trip.id).delete()
         return true
     }
 
@@ -56,6 +64,17 @@ class TripStore(private val folder: File) {
 
     // Not ".sent": on the Pi that mark allows a trip to be removed when space runs low.
     private fun uploadedMark(trip: Trip) = File(folder, trip.id + ".uploaded")
+    private fun cloudMark(id: String) = File(folder, "$id.cloud")
+
+    fun markCloud(trip: Trip, name: String, state: InCloud) {
+        if (trip.csv.exists()) cloudMark(trip.id).writeText("$name ${state.name}") // It may be deleted while it is being sent.
+    }
+
+    private fun cloudOf(id: String): CloudMark? = try {
+        cloudMark(id).takeIf { it.exists() }?.readText()?.trim()?.split(" ")?.let { words -> InCloud.entries.find { it.name == words.getOrNull(1) }?.let { CloudMark(words[0], it) } }
+    } catch (ignored: IOException) {
+        null
+    }
 
     fun markUploaded(trip: Trip) {
         if (trip.csv.exists()) uploadedMark(trip).writeText("")
@@ -79,6 +98,7 @@ class TripStore(private val folder: File) {
             rows = if (details.has("rows")) details.optInt("rows") else null,
             ended = details.optString("ended").ifEmpty { null },
             uploaded = File(folder, csv.nameWithoutExtension + ".uploaded").exists(),
+            cloud = cloudOf(csv.nameWithoutExtension),
         )
     }
 

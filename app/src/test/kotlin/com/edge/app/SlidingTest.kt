@@ -111,6 +111,40 @@ class SlidingTest {
         for (next in Screen.entries.dropLast(1).reversed()) { slide(false); assertEquals(next, page) }
     }
 
+    /** The bar of a trip lies on a page that itself follows a finger to the side. */
+    @Test fun `the window of a trip moves and the page stays`() {
+        open()
+        val end = 480.0
+        val samples = (0..480).map { History.Sample(it.toDouble(), listOf(it % 60.0)) }
+        val window = mutableStateOf(Stretch(0.0, end))
+        var tapped = -1.0
+        val outer = PagerState { 3 }
+        screen.get().setContent {
+            EdgeTheme { androidx.compose.foundation.pager.HorizontalPager(outer) { Page { if (it == 0) TripWindow(window.value, end, samples, 0, emptyList(), emptyList(), null, { window.value = it }, { tapped = it }) } } }
+        }
+        rest()
+        val bar = nodes().first { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { said -> said.startsWith("Part of the trip") } }.boundsInWindow
+        fun x(share: Float) = Offset(bar.left + bar.width * share, bar.center.y)
+        stroke(x(.985f), x(.5f)) // Pulls the right end to the middle.
+        assertEquals(240.0, window.value.length, 25.0)
+        assertEquals(0.0, window.value.start, 0.0)
+        val length = window.value.length
+        stroke(x(.25f), x(.55f)) // Moves it on.
+        assertEquals(length, window.value.length, .001)
+        assertEquals(150.0, window.value.start, 25.0)
+        stroke(x(.9f), x(.7f)) // Beside it: it comes to the finger, then back with it.
+        assertEquals(length, window.value.length, .001)
+        assertEquals("from around the finger, and not from where it was", 150.0, window.value.start, 25.0)
+        tap(x(.5f))
+        assertEquals(240.0, tapped, 10.0)
+        window.value = Stretch(235.0, 10.0)
+        rest()
+        stroke(x(.5f), x(.6f)) // Held in its middle, a narrow one moves too, and is not pulled longer.
+        assertEquals(10.0, window.value.length, .001)
+        assertEquals(265.0, window.value.start, 15.0)
+        assertEquals("the page stayed", 0 to 0f, outer.currentPage to outer.currentPageOffsetFraction)
+    }
+
     @Test fun `a finger goes through every page and back`() { open(); throughAll() }
 
     @Test fun `also when the phone lies on its side`() { open(SIDEWAYS); throughAll() }
@@ -174,18 +208,18 @@ class SlidingTest {
         try {
             open()
             slide(true); slide(true)
-            wait { find("Analyze") != null }
-            tap(find("Analyze")!!)
-            wait { find("Back") != null }
+            wait { find("Open") != null }
+            tap(find("Open")!!)
+            wait { find("Back") != null && find("Reading the trip") == null } // Reading left over would hold up the next test.
             slide(false)
             assertEquals(Screen.READINGS, page)
             back()
             assertEquals("Back belongs to the page in view", Screen.DRIVE, page)
             slide(true); slide(true)
-            wait { find("Back") != null }
+            wait { find("Back") != null && find("Reading the trip") == null } // Reading left over would hold up the next test.
             back()
             assertEquals("and here to the report", Screen.TRIPS, page)
-            wait { find("Analyze") != null }
+            wait { find("Open") != null }
         } finally {
             csv.delete()
         }

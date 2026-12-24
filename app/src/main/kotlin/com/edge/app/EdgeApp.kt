@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,7 +82,7 @@ private const val STALE_MS = 3000L
 internal fun <T> calm(news: Flow<T>): Flow<T> = news.conflate().transform { emit(it); delay(250) }
 
 @Composable
-fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions) {
+fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions, ready: Boolean = true) {
     val context = LocalContext.current
     val calm = remember { Runner.live.value to calm(Runner.live) }
     val newest by calm.second.collectAsStateWithLifecycle(calm.first)
@@ -101,6 +103,25 @@ fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions) {
     val moving = live.drive.moving && !live.demo && age < 15_000
     EdgeTheme {
         Surface(Modifier.fillMaxSize(), color = Ink.back, contentColor = Ink.text) { Pages(live, shown, stale, moving, adapter, actions) }
+        val settings = remember { AppSettings(context) }
+        var asking by remember { mutableStateOf(settings.useTerms != USE_TERMS || settings.cloudAsked != CLOUD_TERMS) }
+        var thanks by remember { mutableStateOf(false) }
+        // Whoever sends to a place of their own already keeps that.
+        val offer = remember { !settings.uploadOn || settings.sendTo == SendTo.CLOUD }
+        if (ready && asking && !moving) UseQuestion(offer, first = settings.cloudAsked.isEmpty() || settings.uploadOn) { share ->
+            settings.useTerms = USE_TERMS
+            settings.cloudAsked = CLOUD_TERMS
+            asking = false
+            if (share) thanks = agreeToCloud(context) else if (offer) settings.uploadOn = false
+        }
+        if (thanks && !moving) DataDialog(ask = false) { yes ->
+            thanks = false
+            if (!yes) {
+                settings.uploadOn = false
+                settings.lastUpload = "Sharing is off."
+                UploadJob.cancel(context)
+            }
+        }
     }
 }
 

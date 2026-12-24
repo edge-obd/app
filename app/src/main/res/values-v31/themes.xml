@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android shows its own start first. In the same colours the load screen follows without a jump. -->
+    <style name="Edge" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/back</item>
+        <item name="android:windowSplashScreenBackground">@color/back</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_app_front</item>
+    </style>
+</resources>

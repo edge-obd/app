@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for Edge logger power requests
+
+[Path]
+PathExists=/run/edge-logger/power
+
+[Install]
+WantedBy=multi-user.target

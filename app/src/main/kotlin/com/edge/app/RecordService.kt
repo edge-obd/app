@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -36,15 +37,20 @@ class RecordService : Service() {
     private var lastStart = 0
     private var shown = ""
     private var destroyed = false
+    private val settings by lazy { AppSettings(this) }
+    private lateinit var wakeups: Wakeups
+    private var resting = false // Main thread only, as the wakeups are.
+    @Volatile private var woken = false // By [wakeups], and no trip since.
     private val giveUp: Runnable = object : Runnable {
         override fun run() {
             // Plugged in but not usable now, because another app has it or the owner has not allowed it yet: keep trying.
+            if (settings.autoRecord && settings.bluetooth != null) return // Out of reach for now. [patience] ends that.
             if (Adapters.status(this@RecordService) !in setOf(AdapterStatus.NONE, AdapterStatus.BLUETOOTH_OFF)) main.postDelayed(this, GIVE_UP_MS) else stopReal()
         }
     }
 
     /** A Bluetooth adapter stays in the car, and asking for the voltage keeps it awake. A parked car must not feed that for hours. */
-    private val letGo = Runnable { if (Adapters.overBluetooth(this)) stopReal() }
+    private val letGo = Runnable { if (!settings.autoRecord && Adapters.overBluetooth(this)) stopReal() }
     private var idle = false // Engine thread only.
 
     private val detached = object : BroadcastReceiver() {
@@ -59,6 +65,7 @@ class RecordService : Service() {
     override fun onCreate() {
         super.onCreate()
         opener = AdapterOpener(this)
+        wakeups = Wakeups(this) { watch(woken = true) }
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Edgetastic:recording")
         wakeLock.setReferenceCounted(false)
@@ -73,6 +80,7 @@ class RecordService : Service() {
         lastStart = startId
         if (intent?.action == ACTION_STOP) {
             Runner.stoppedByOwner = true
+            endRest()
             stopReal()
             if (!realRunning()) stopSelf(startId)
             return START_NOT_STICKY
@@ -93,26 +101,68 @@ class RecordService : Service() {
             if (!realRunning()) stopSelf(startId)
             return START_NOT_STICKY
         }
-        shown = ""
-        Runner.start(
-            demo = false, folder = TripStore.realFolder(this), opener = opener, settings = AppSettings(this).engine(),
-            onState = this::onState, onEnd = { main.post { finishUp() } },
-        )
+        watch(woken = false)
         return START_STICKY // If Android kills us for memory, it may start us again. The cut trip is then recovered.
     }
+
+    /** Looks for the car, and records as long as its engine computer answers. Does nothing when that is going on already. */
+    private fun watch(woken: Boolean) {
+        endRest()
+        shown = ""
+        if (!realRunning() || Runner.live.value.stopping) {
+            this.woken = woken
+            waitingSince = null
+            idle = false
+            holdAwake(true) // The phone was asleep a moment ago.
+        }
+        Runner.start(
+            demo = false, folder = TripStore.realFolder(this), opener = opener, settings = settings.engine(),
+            onState = this::onState, onEnd = { main.post { finishUp() } },
+        )
+    }
+
+    /** The car is parked. Lets go of the adapter and of the phone, so that both can sleep. [wakeups] goes on from here. */
+    private fun rest() {
+        if (!realRunning() || Runner.live.value.state.phase == Phase.RECORDING) return
+        resting = true
+        Runner.stop() // The rest follows in [finishUp].
+    }
+
+    private fun endRest() {
+        resting = false
+        wakeups.off()
+        Runner.rest(false)
+    }
+
+    /**
+     * How long to watch a car that does not answer. On its charger the phone can watch through a night, so that a cold
+     * start is seen from its first second. What a phone and an adapter take in that time does not hurt a car battery.
+     * Being woken can be a false alarm, so that is short: if the car does drive off, the next wake follows.
+     */
+    private fun patience(): Long = when {
+        woken -> WOKEN_MS
+        charging() -> ON_CHARGER_MS
+        Adapters.overBluetooth(this) -> GIVE_UP_MS
+        else -> WAIT_AWAKE_MS
+    }
+
+    private fun charging() = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0 != 0
 
     /** On the engine thread, so the wake lock is taken before the processor can go to sleep. */
     internal fun onState(state: LiveState) {
         val before = phase
         phase = state.phase
         if (state.phase == Phase.RECORDING) {
+            woken = false
             idle = false
             main.removeCallbacks(letGo)
         } else if (!idle) {
             idle = true
             main.postDelayed(letGo, GIVE_UP_MS)
         }
-        holdAwake(stayAwake(state.phase, SystemClock.elapsedRealtime()))
+        val auto = settings.autoRecord
+        val awake = stayAwake(state.phase, SystemClock.elapsedRealtime(), if (auto) patience() else WAIT_AWAKE_MS)
+        if (awake || !auto) holdAwake(awake) else main.post(::rest) // Awake until that is done.
         if (before != state.phase) {
             main.removeCallbacks(giveUp)
             if (state.phase == Phase.NO_ADAPTER) main.postDelayed(giveUp, GIVE_UP_MS)
@@ -132,14 +182,15 @@ class RecordService : Service() {
     }
 
     /** A sleeping phone would miss the engine starting, so short stops count too. A parked car must not empty the battery. */
-    internal fun stayAwake(phase: Phase, now: Long): Boolean {
+    internal fun stayAwake(phase: Phase, now: Long, limit: Long = WAIT_AWAKE_MS): Boolean {
         val absent = phase == Phase.NO_ADAPTER
-        if (phase == Phase.RECORDING || (wasAbsent && !absent)) waitingSince = null // A new wait starts now.
+        // A new wait starts after a trip, and when the cable is plugged in again. Bluetooth comes and goes by itself in a parked car.
+        if (phase == Phase.RECORDING || (wasAbsent && !absent && !woken && !Adapters.overBluetooth(this))) waitingSince = null
         wasAbsent = absent
         if (phase == Phase.RECORDING) return true
         // Without an adapter too: a loose plug may be back in a moment. [giveUp] ends that wait sooner.
         val since = waitingSince ?: now.also { waitingSince = it }
-        return now - since < WAIT_AWAKE_MS
+        return now - since < limit
     }
 
     @Synchronized
@@ -155,14 +206,27 @@ class RecordService : Service() {
     }
 
     private fun finishUp() {
-        holdAwake(false)
         if (realRunning()) return // Started again in the meantime.
+        holdAwake(false)
+        if (destroyed) return
         UploadJob.schedule(this)
+        // After a fault too: the next drive is worth another try.
+        if (settings.autoRecord && !Runner.stoppedByOwner && (resting || Runner.live.value.state.phase == Phase.ERROR)) {
+            resting = true
+            opener.end() // A Bluetooth adapter stays awake as long as it is connected.
+            opener = AdapterOpener(this)
+            Runner.rest(true)
+            wakeups.on()
+            notifications().notify(NOTIFICATION, notification("Parked", "Records by itself when the car drives."))
+            return
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf(lastStart) // Not a plain stopSelf: that would also cancel a start still on its way.
     }
 
     override fun onDestroy() {
+        wakeups.off()
+        Runner.rest(false)
         stopReal()
         opener.end()
         main.removeCallbacksAndMessages(null)
@@ -199,8 +263,10 @@ class RecordService : Service() {
         private const val NOTIFICATION = 1
         private const val WAIT_AWAKE_MS = 30 * 60_000L
         private const val GIVE_UP_MS = 10 * 60_000L // No adapter for this long: nothing left to do.
+        private const val WOKEN_MS = 3 * 60_000L
+        private const val ON_CHARGER_MS = 12 * 60 * 60_000L
 
-        /** Call only while the app is on the screen. False when Android refuses. */
+        /** On the screen always allowed. From [StartReceiver] too, on most phones. False when Android refuses. */
         fun start(context: Context): Boolean = try {
             // Not startForegroundService: Android then ends the whole app if the adapter is pulled out before the
             // service has shown its notification. On the screen a plain start is allowed and does the same.

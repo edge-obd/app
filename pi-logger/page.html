@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edge logger</title>
+<style>
+:root{--bg:#f4f5f2;--card:#fff;--ink:#1c211d;--dim:#5b645d;--line:#d9ddd6;--go:#17693f;--warn:#8a4b00}
+@media(prefers-color-scheme:dark){:root{--bg:#141714;--card:#1e231f;--ink:#eef1ec;--dim:#a3ada5;--line:#343b35;--go:#6fd39b;--warn:#f0b35c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:16px;max-width:900px;margin:auto}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:24px 0 8px}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+#phase{font-weight:600}.rec{color:var(--go)}.bad{color:var(--warn)}#msg{color:var(--dim);margin:4px 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 11px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.tile[aria-pressed=true]{outline:2px solid var(--go)}.tile b{display:block;font-size:21px;font-variant-numeric:tabular-nums}.tile span{font-size:13px;color:var(--dim)}
+.marks{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.marks button{min-height:46px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit}
+.marks button:disabled{opacity:.45}canvas{width:100%;height:150px;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.trip{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:10px 0;flex-wrap:wrap}.trip a{color:var(--go)}.trip small{color:var(--dim)}
+</style></head><body>
+<header><h1>Edge logger</h1><div id="phase">Loading</div></header><div id="msg"></div>
+<div class="marks" id="marks"></div>
+<div class="grid" id="tiles"></div>
+<h2 id="ct">Tap a reading to see its trend</h2><canvas id="c" aria-label="Trend of the selected reading"></canvas>
+<h2>Trips on this Pi</h2><div id="trips"></div>
+<script>
+const $=i=>document.getElementById(i),E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+let sel=null,sensors=[];
+for(const m of["Cold start","Refuelled","Hard pull","Shift kick","Rough idle","Mark"]){const b=E("button",m);b.disabled=true;b.onclick=async()=>{
+ const r=await fetch("/api/mark",{method:"POST",headers:{"X-Edge":"1"},body:m}).then(r=>r.json()).catch(()=>({}));$("msg").textContent=r.ok?m+" marked":"Not recording, so nothing was marked";};$("marks").append(b)}
+const time=s=>s==null?"":Math.floor(s/60)+" min "+Math.round(s%60)+" s";
+function tiles(d){if(d.sensors.length!==sensors.length||d.sensors.some((s,i)=>s.id!==sensors[i].id)){sensors=d.sensors;$("tiles").replaceChildren(...sensors.map(s=>{
+  const b=E("button",null,"tile");b.append(E("b","-"),E("span",s.name));b.onclick=()=>{sel=s.id;draw()};b.dataset.id=s.id;return b}))}
+ for(const b of $("tiles").children){const s=sensors.find(s=>s.id===b.dataset.id),v=d.latest[s.id],u=(s.header.match(/\((.*)\)/)||[])[1]||"";
+  b.firstChild.textContent=v==null?"-":(Math.abs(v)>=100?Math.round(v):+v.toFixed(Math.abs(v)<5?2:1))+(u==="code"||u==="ratio"?"":" "+u);b.setAttribute("aria-pressed",b.dataset.id===sel)}}
+async function live(){try{const d=await(await fetch("/api/live")).json(),p=$("phase"),r=d.phase==="recording";
+  p.textContent=r?"Recording "+time(d.seconds):d.phase[0].toUpperCase()+d.phase.slice(1);p.className=r?"rec":d.phase==="waiting"?"":"bad";
+  if(!r||!$("msg").textContent.includes("mark"))$("msg").textContent=[d.message,d.volts!=null?d.volts.toFixed(1)+" V":"",d.clock_ok?"":"Clock not set yet"].filter(Boolean).join(" · ");
+  for(const b of $("marks").children)b.disabled=!r;tiles(d)}catch{$("phase").textContent="Pi not reachable";$("phase").className="bad"}}
+async function draw(){if(!sel)return;const s=sensors.find(s=>s.id===sel);if(!s)return;const h=await fetch("/api/history").then(r=>r.json()).catch(()=>[]);
+ const p=h.filter(x=>x[1][sel]!=null).map(x=>[x[0],x[1][sel]]),c=$("c"),w=c.width=c.clientWidth*devicePixelRatio,H=c.height=c.clientHeight*devicePixelRatio,g=c.getContext("2d"),k=devicePixelRatio;
+ if(p.length<2){$("ct").textContent=s.name+": waiting for data";return}
+ let lo=1/0,hi=-1/0;for(const[,v]of p){lo=Math.min(lo,v);hi=Math.max(hi,v)}const t0=p[0][0],t1=p.at(-1)[0],q=hi-lo||1;
+ $("ct").textContent=s.header+", last "+time(t1-t0)+", low "+lo+", high "+hi;g.strokeStyle=getComputedStyle(document.body).getPropertyValue("--go");g.lineWidth=2*k;g.beginPath();
+ p.forEach(([t,v],i)=>g[i?"lineTo":"moveTo"](8*k+(t-t0)/(t1-t0||1)*(w-16*k),H-10*k-(v-lo)/q*(H-20*k)));g.stroke()}
+async function trips(){const l=await fetch("/api/trips").then(r=>r.json()).catch(()=>null);if(!l)return;$("trips").replaceChildren(...(l.length?l.map(t=>{const d=E("div",null,"trip"),a=E("a",t.start_utc?new Date(t.start_utc*1000).toLocaleString():"Time not known: "+t.name.slice(9,21));
+ a.href="/trips/"+encodeURIComponent(t.name);const i=E("small",[time(t.seconds),t.kb+" KB",t.marks?t.marks+" marks":"",t.ended,t.sent?"sent":"not sent yet"].filter(Boolean).join(" · "));d.append(a,i);return d}):[E("small","No trips yet")]))}
+live();trips();setInterval(live,1000);setInterval(draw,3000);setInterval(trips,20000);
+</script></body></html>

@@ -6,6 +6,7 @@ import android.app.ApplicationExitInfo
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,7 +25,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,9 +45,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edge.core.Cars
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) {
@@ -51,20 +58,28 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
     val settings = remember { AppSettings(context) }
     val recording = live.running && !live.demo
     var fordReads by remember { mutableStateOf(settings.fordReads) }
+    var auto by remember { mutableStateOf(settings.autoRecord) }
 
     Page {
         Brand()
         if (Cars.ALL.size > 1) CarChoice(settings, live)
         ConnectionChoice(settings, live, actions)
         Card {
-            Heading(Signs.RECORD, "Recording", if (recording) "Running" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", if (recording) Ink.good else Ink.cold)
+            Heading(Signs.RECORD, "Recording", if (recording) "Running" else if (live.resting) "Parked, waiting for the car to drive" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", if (recording) Ink.good else Ink.cold)
             if (recording) Main("Stop recording", onClick = actions::stopRecording)
             else Main("Start recording", Signs.PLAY, adapter == AdapterStatus.READY && !live.demo, onClick = actions::startRecording)
+            Choice("Record every drive by itself", "Leave the phone and the adapter in the car. After Stop it waits for your Start.", auto) {
+                auto = it
+                settings.autoRecord = it
+                if (it && !live.running) actions.startRecording()
+                if (!it && live.resting) actions.stopRecording()
+            }
             if (settings.car.hasOwn) Choice("Read the Ford-only readings", "Read only. Counts from the next start.", fordReads) {
                 fordReads = it
                 settings.fordReads = it
             }
         }
+        DashcamSettings(settings, actions)
         Card {
             Heading(Signs.PLAY, "Demo", "A simulated car, to try the pages") {
                 if (live.demo) Quiet("Stop demo", onClick = actions::stopDemo) else Quiet("Start demo", enabled = !recording, onClick = actions::startDemo)
@@ -86,6 +101,10 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
         }
         ShareSettings(settings, actions)
         UploadSettings(settings)
+        ShareApp()
+        HelpCard()
+        GuideCard()
+        PapersCard()
     }
 }
 
@@ -156,6 +175,16 @@ private fun ConnectionChoice(settings: AppSettings, live: Runner.Live, actions: 
 }
 
 @Composable
+private fun ShareApp() = Card {
+    val context = LocalContext.current
+    Heading(Signs.SHARE, "Share this app", "Free and open source. The link shows how to install it.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Quiet("Share the link") { shareApp(context) }
+        Quiet("Open the page", Ink.grey) { openPage(context, APP_PAGE) }
+    }
+}
+
+@Composable
 private fun ShareSettings(settings: AppSettings, actions: Actions) {
     var on by remember { mutableStateOf(settings.shareOn) }
     var code by remember { mutableStateOf(if (settings.shareOn) settings.shareCode else "") }
@@ -184,68 +213,112 @@ private fun ShareSettings(settings: AppSettings, actions: Actions) {
 private fun UploadSettings(settings: AppSettings) {
     val context = LocalContext.current
     val tokens = remember { TokenStore(context) }
-    var on by remember { mutableStateOf(settings.uploadOn) }
+    var on by remember { mutableStateOf(settings.sending) }
     var wifiOnly by remember { mutableStateOf(settings.wifiOnly) }
-    var address by remember { mutableStateOf(settings.serverAddress) }
+    var sendTo by remember { mutableStateOf(settings.sendTo) }
+    val toGitHub = sendTo == SendTo.GITHUB
+    var place by remember { mutableStateOf(if (toGitHub) settings.gitHub else settings.serverAddress) }
     var token by remember { mutableStateOf("") } // Only while typing. Never shown again and never put in saved screen state.
     var haveToken by remember { mutableStateOf(tokens.exists) }
     var message by remember { mutableStateOf(settings.lastUpload) }
+    DisposableEffect(settings) { // Shows how the sending went while the page is open.
+        var last = settings.lastUpload
+        val stop = settings.watch {
+            val now = settings.lastUpload
+            if (now != last) message = now
+            last = now
+        }
+        onDispose { stop() }
+    }
 
-    fun ready() = uploadAddress(settings.serverAddress, "x") != null && haveToken
+    fun fits(text: String) = if (toGitHub) gitHubRepo(text) != null else uploadAddress(text, "x") != null
+    fun off(why: String) {
+        on = false
+        settings.uploadOn = false
+        UploadJob.cancel(context)
+        settings.lastUpload = why
+        message = why
+    }
 
-    Fold(Signs.CLOUD, "Send trips to your server", if (on) "On" else "Off", if (on) Ink.good else Ink.cold) {
-        OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Address, starts with https://") }, singleLine = true)
+    Fold(Signs.CLOUD, "Send trips", if (!on) "Off" else when (sendTo) { SendTo.CLOUD -> if (CLOUD_ADDRESS.isEmpty()) "On, starts when the cloud opens" else "On, shared with EDGE-OBD"; SendTo.GITHUB -> "On, to GitHub"; SendTo.SERVER -> "On, to your server" }, if (on) Ink.good else Ink.cold) {
+        val turn: (Boolean) -> Unit = {
+            if (!it) off("Sending is off.")
+            else {
+                on = true
+                settings.uploadOn = true
+                settings.lastUpload = if (sendTo == SendTo.CLOUD) waiting() else waiting(true) // Written down, so that the next result always counts as new.
+                UploadJob.schedule(context, now = true)
+            }
+        }
+        Pick(SendTo.entries, sendTo, { when (it) { SendTo.CLOUD -> "Share with EDGE-OBD, anonymized"; SendTo.GITHUB -> "My private GitHub repository"; SendTo.SERVER -> "My own server" } }, true) {
+            if (it != sendTo) { // A key is never sent to the other place.
+                sendTo = it
+                settings.sendTo = it
+                place = if (it == SendTo.GITHUB) settings.gitHub else settings.serverAddress
+                tokens.clear()
+                haveToken = false
+                token = ""
+                off(if (it == SendTo.CLOUD) "" else "Enter where to send, and its key.")
+            }
+        }
+        if (sendTo == SendTo.CLOUD) CloudSettings(on, turn = turn) { message = it }
+        else {
         OutlinedTextField(
-            token, { token = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(if (haveToken) "Token saved. Type a new one to replace it" else "Token") },
+            place, { place = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (toGitHub) "Repository, like name/trips" else "Address, starts with https://") },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+        )
+        if (toGitHub) {
+            Small("Make a key that opens only this repository: choose \"Only select repositories\" and pick it. Then copy the key and paste it here.")
+            Quiet("Make a key at GitHub", enabled = fits(place)) {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(gitHubKeyPage(gitHubRepo(place)!!))))
+                } catch (ignored: ActivityNotFoundException) {
+                    message = "This phone has no browser."
+                }
+            }
+        }
+        OutlinedTextField(
+            token, { token = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (haveToken) "Key saved. Enter a new one to replace it" else "Key") },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password), // Never learned or suggested.
         )
         Main("Save", onClick = {
             message = when {
-                uploadAddress(address, "x") == null -> "The address must start with https://"
-                token.isNotEmpty() && !tokenLooksRight(token) -> "The token needs at least 24 characters and no spaces."
+                !fits(place) -> if (toGitHub) "Enter the repository like name/trips." else "The address must start with https://"
+                token.isNotEmpty() && !tokenLooksRight(token) -> "The key needs at least 24 characters and no spaces."
                 else -> try {
-                    settings.serverAddress = address
+                    if (toGitHub) settings.gitHub = place else settings.serverAddress = place
                     if (token.isNotEmpty()) {
                         tokens.save(token)
                         haveToken = true
                         token = ""
                     }
-                    "Saved."
+                    if (haveToken) "Saved." else "Saved. The key is still missing."
                 } catch (e: Exception) { // The phone's Keystore can fail in many ways.
-                    "The phone could not store the token safely, so it was not saved."
+                    "The phone could not store the key safely, so it was not saved."
                 }
             }
         })
-        if (haveToken) {
-            Quiet("Remove token") {
-                tokens.clear()
-                haveToken = false
-                on = false
-                settings.uploadOn = false
-                UploadJob.cancel(context)
-                message = "Token removed. Sending is off."
-            }
+        Choice("Send every finished trip", "By itself, as soon as there is a connection.", on) {
+            if (it && (!fits(if (toGitHub) settings.gitHub else settings.serverAddress) || !haveToken)) message = "Save the place and the key first." else turn(it)
         }
-        Choice("Send finished trips", "Off until you turn it on.", on) {
-            if (it && !ready()) {
-                message = "Save the address and the token first."
-            } else {
-                on = it
-                settings.uploadOn = it
-                if (it) UploadJob.schedule(context, now = true) else UploadJob.cancel(context)
-            }
         }
         Choice("Wi-Fi only", "Off also uses mobile data.", wifiOnly) {
             wifiOnly = it
             settings.wifiOnly = it
             UploadJob.schedule(context, now = true)
         }
-        if (on) {
-            Quiet("Send now") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (on && (sendTo != SendTo.CLOUD || CLOUD_ADDRESS.isNotEmpty())) Quiet("Send now") {
+                settings.lastUpload = "Waiting for the network."
                 UploadJob.schedule(context, now = true)
-                message = "Sending starts as soon as the network allows."
+            }
+            if (haveToken && sendTo != SendTo.CLOUD) Quiet("Remove key") {
+                tokens.clear()
+                haveToken = false
+                off("Key removed. Sending is off.")
             }
         }
         if (message.isNotEmpty()) Small(message)
@@ -256,7 +329,59 @@ private fun UploadSettings(settings: AppSettings) {
 private fun Small(text: String) = Text(text, color = Ink.dim, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable
-private fun Choice(title: String, note: String, on: Boolean, change: (Boolean) -> Unit) {
+private fun DashcamSettings(settings: AppSettings, actions: Actions) {
+    val context = LocalContext.current
+    val now by Dashcam.state.collectAsStateWithLifecycle()
+    val tried by Dashcam.tried.collectAsStateWithLifecycle()
+    var on by remember { mutableStateOf(settings.dashcam) }
+    var quality by remember { mutableStateOf(settings.filmQuality) }
+    var bytes by remember { mutableLongStateOf(settings.filmBytes) }
+    var asked by remember { mutableStateOf(false) }
+    val lenses = remember { lensesOf(context) }
+    var lens by remember { mutableStateOf(settings.filmCamera) }
+    val allowed = Dashcam.allowed(context)
+    var used by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(now.filming) { used = withContext(Dispatchers.IO) { FilmStore.of(context).used() } }
+    val note = if (!on) "Films the road while the car drives" else if (!allowed) "The app may not use the camera yet" else now.text.ifEmpty { "Films when the car drives." }
+    Fold(Signs.CAMERA, "Dashcam", note, if (!on) Ink.cold else if (allowed) Ink.good else Ink.watch, start = on && !allowed) {
+        Choice("Film during trip recording", "Pauses when the car stands. No sound. Stays on this phone.", on) {
+            on = it
+            settings.dashcam = it
+            asked = asked || it
+            if (it) actions.dashcamChanged()
+        }
+        if (on && !allowed && asked) Small("If the phone no longer asks: allow the camera for Edgetastic in the phone's own app settings.")
+        if (lenses.isNotEmpty()) {
+            Text("Camera", color = Ink.text, fontSize = 15.sp)
+            Pick(lenses, lenses.find { it.id == lens } ?: lenses[0], { it.label }, true) {
+                lens = it.id
+                settings.filmCamera = it.id
+            }
+        }
+        Text("Picture", color = Ink.text, fontSize = 15.sp)
+        Pick(Quality.entries, quality, { "${it.label}, ${show(1 / it.hours(GB), 1)} GB an hour" }, true) {
+            quality = it
+            settings.filmQuality = it
+        }
+        Text("Room for video", color = Ink.text, fontSize = 15.sp)
+        Pick(listOf(2L, 4L, 8L).map { it * GB }, bytes, { "${it / GB} GB, about ${show(quality.hours(it), 1)} hours of driving" }, true) {
+            bytes = it
+            settings.filmBytes = it
+        }
+        Small("${show(used / GB.toDouble(), 1)} GB used. The oldest video goes first. Minutes you keep stay.")
+        Quiet("Film 10 seconds to check the view", enabled = !now.filming) { if (allowed) DashcamService.tryOut(context) else actions.dashcamChanged() }
+        tried?.let { file ->
+            val film = remember(file) { FilmStore(file.parentFile!!).list().firstOrNull() }
+            if (film != null) FilmView(listOf(film), remember(file) { Look() })
+        }
+        Small("Fix the phone where it does not block your view of the road. Changes count from the next time the car drives off. After the phone was restarted, open the app once: Android then lets it film.")
+    }
+}
+
+private const val GB = 1_000_000_000L
+
+@Composable
+internal fun Choice(title: String, note: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Ink.text, fontSize = 15.sp)

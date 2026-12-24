@@ -1,6 +1,5 @@
 package com.edge.app
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,9 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edge.core.Cars
+import com.edge.core.CarProfile
+import com.edge.core.simulatedTrip
+import java.io.File
 import java.io.IOException
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
@@ -44,18 +48,40 @@ import kotlinx.coroutines.withContext
 @Composable
 fun TripsScreen(live: Runner.Live, here: Boolean = true) {
     if (live.demo) {
-        Page { Card { Heading(Signs.ROAD, "The demo is on", "Its recordings are simulated and are never listed, exported or sent. Stop the demo to see your trips.") } }
+        DemoTrip(live.car, here)
         return
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { TripStore(TripStore.realFolder(context)) }
+    val films = remember { FilmStore.of(context) }
     var trips by remember { mutableStateOf<List<Trip>?>(null) }
+    var filmed by remember { mutableStateOf<Map<String, List<Film>>>(emptyMap()) }
     var changes by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var toDelete by remember { mutableStateOf<Trip?>(null) }
+    var toShare by remember { mutableStateOf<Trip?>(null) }
+    val settings = remember { AppSettings(context) }
+    var inCloud by remember { mutableStateOf<List<CloudTrip>?>(null) } // Null: not asked, or no answer.
+    var fromCloud by remember { mutableStateOf<Pair<CloudTrip, Trip>?>(null) }
+    var outOfCloud by remember { mutableStateOf<CloudTrip?>(null) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) } // Still open after sliding to another page and back.
-    LaunchedEffect(changes, live.state.phase) { trips = withContext(Dispatchers.IO) { store.list() } }
+    LaunchedEffect(changes, live.state.phase) {
+        filmed = withContext(Dispatchers.IO) { films.list().groupBy { it.trip } }
+        trips = withContext(Dispatchers.IO) { store.list() }
+    }
+    LaunchedEffect(changes, here) {
+        if (!here || settings.sendTo != SendTo.CLOUD) return@LaunchedEffect
+        try {
+            inCloud = withContext(Dispatchers.IO) { cloudOf(context)?.list() }
+        } catch (e: IOException) {
+            message = "Your folder in the cloud could not be read: ${e.message ?: "no connection"}."
+        }
+    }
+    fromCloud?.let { (there, trip) ->
+        ReportScreen(titleOf(there), trip, here) { fromCloud = null }
+        return
+    }
     if (opened != null) {
         val trip = (trips ?: return).find { it.id == opened }
         if (trip == null) opened = null
@@ -95,28 +121,69 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
         if (trips?.isEmpty() == true) Text("No trips yet.", Modifier.padding(top = 16.dp), color = Ink.dim, fontSize = 18.sp)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(trips.orEmpty(), key = { it.id }) { trip ->
-                TripCard(trip, { opened = trip.id }, {
-                    try {
-                        shareTrip(context, trip)
-                    } catch (e: IllegalArgumentException) {
-                        message = "This trip cannot be shared."
-                    } catch (e: ActivityNotFoundException) {
-                        message = "No app to share with."
-                    }
+                TripCard(trip, trip.id in filmed, isThere(trip, inCloud), { opened = trip.id }, {
+                    if (trip.id in filmed) toShare = trip else message = shareFiles(context, trip.files)
                 }, { copy(listOf(trip)) }, { toDelete = trip })
+            }
+            val here = trips.orEmpty().mapNotNullTo(HashSet()) { it.cloud?.name }
+            val only = inCloud.orEmpty().filter { it.name !in here }
+            if (only.isNotEmpty()) item { Section("Only in the cloud") }
+            items(only, key = { it.name }) { one ->
+                CloudCard(one, {
+                    message = "Fetching the trip."
+                    scope.launch {
+                        try {
+                            fromCloud = one to withContext(Dispatchers.IO) { fetchCloudTrip(cloudOf(context) ?: throw IOException("the key can no longer be read"), one, File(context.cacheDir, "cloud")) }
+                            message = ""
+                        } catch (e: IOException) {
+                            message = "The trip could not be fetched: ${e.message ?: "no connection"}."
+                        }
+                    }
+                }) { outOfCloud = one }
             }
         }
     }
 
+    toShare?.let { trip -> filmed[trip.id]?.let { ShareDialog(trip, it) { toShare = null } } }
+    fun removeFromCloud(name: String) {
+        message = "Deleting from the cloud."
+        scope.launch {
+            message = try {
+                withContext(Dispatchers.IO) {
+                    (cloudOf(context) ?: throw IOException("the key can no longer be read")).delete(name)
+                    store.list().find { it.cloud?.name == name }?.let { store.markCloud(it, name, InCloud.OUT) }
+                }
+                "Deleted from the cloud."
+            } catch (e: IOException) {
+                "It is still in the cloud: ${e.message ?: "no connection"}."
+            }
+            changes++
+        }
+    }
+    outOfCloud?.let { one ->
+        AlertDialog(
+            onDismissRequest = { outOfCloud = null },
+            title = { Text("Delete this trip from the cloud?") },
+            text = { Text("${titleOf(one)}\n\nIt is only there, not on this phone. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { outOfCloud = null; removeFromCloud(one.name) }) { Text("Delete", color = Ink.over) } },
+            dismissButton = { TextButton(onClick = { outOfCloud = null }) { Text("Keep") } },
+        )
+    }
     toDelete?.let { trip ->
+        val there = trip.cloud?.name?.takeIf { isThere(trip, inCloud) }
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text("Delete this trip?") },
-            text = { Text("${titleOf(trip)}\n\nIt is removed from this phone for good. Copies elsewhere stay.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${titleOf(trip)}\n\nIt is removed from this phone for good, with its video. Copies elsewhere stay" + if (there == null) "." else ", also the one in the cloud.")
+                    if (there != null) Quiet("Delete only in the cloud", Ink.over) { toDelete = null; removeFromCloud(there) }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     toDelete = null
-                    message = if (store.delete(trip)) "Deleted." else "Could not delete it."
+                    message = if (store.delete(trip)) "Deleted.".also { films.deleteOf(trip.id) } else "Could not delete it."
                     changes++
                 }) { Text("Delete", color = Ink.over) }
             },
@@ -125,12 +192,40 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
     }
 }
 
+/** SIMULATED: one made-up drive to try the page of a trip with. */
+@Composable
+private fun DemoTrip(car: CarProfile, here: Boolean) {
+    val context = LocalContext.current
+    var opened by rememberSaveable { mutableStateOf(false) }
+    var trip by remember { mutableStateOf<Trip?>(null) }
+    LaunchedEffect(car) {
+        trip = withContext(Dispatchers.IO) {
+            val folder = File(context.cacheDir, "demo-trip")
+            try {
+                simulatedTrip(folder, car)
+                TripStore(folder).list().firstOrNull()
+            } catch (e: IOException) {
+                null // The phone is full. The rest of the demo needs no room.
+            }
+        }
+    }
+    val made = trip
+    if (opened && made != null) return ReportScreen("Simulated drive", made, here) { opened = false }
+    Page {
+        Card {
+            Heading(Signs.ROAD, "Simulated drive", made?.seconds?.let { "${showTime(it)}, made up, not from your car" } ?: "Being made up")
+            Quiet("Open", enabled = made != null) { opened = true }
+        }
+        Card { Heading(Signs.LIST, "Your own trips", "Stop the demo to see them. Simulated ones are never mixed with them or sent.") }
+    }
+}
+
 /** The time has a place of its own on the right and never breaks, however long the drive was. */
 @Composable
-internal fun TripCard(trip: Trip, open: () -> Unit, share: () -> Unit, copy: () -> Unit, delete: () -> Unit) = Card {
+internal fun TripCard(trip: Trip, filmed: Boolean, inCloud: Boolean, open: () -> Unit, share: () -> Unit, copy: () -> Unit, delete: () -> Unit) = Card {
     // Start and length each on one line of their own, however long the trip was.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Badge(Signs.ROAD, if (trip.uploaded) Ink.good else Ink.cold)
+        Badge(Signs.ROAD, if (trip.uploaded || inCloud) Ink.good else Ink.cold)
         Column(Modifier.weight(1f)) {
             Text(titleOf(trip), color = Ink.text, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,14 +233,31 @@ internal fun TripCard(trip: Trip, open: () -> Unit, share: () -> Unit, copy: () 
                 Text(detailsOf(trip), color = Ink.dim, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
+        if (inCloud) Icon(Signs.CLOUD, "In the cloud", Modifier.size(24.dp), tint = Ink.good)
+        if (filmed) Icon(Signs.VIDEO, "With video", Modifier.size(26.dp), tint = Ink.cold)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Quiet("Analyze", onClick = open)
+        Quiet("Open", onClick = open)
         Quiet("Share", Ink.grey, onClick = share)
         Quiet("Copy", Ink.grey, onClick = copy)
         Quiet("Delete", Ink.over, onClick = delete)
     }
 }
+
+/** Sent, and not gone from there since. Without an answer from the cloud the phone's own note counts. */
+private fun isThere(trip: Trip, inCloud: List<CloudTrip>?) = trip.cloud?.state == InCloud.SENT && inCloud?.none { it.name == trip.cloud.name } != true
+
+@Composable
+internal fun CloudCard(trip: CloudTrip, open: () -> Unit, delete: () -> Unit) = Card {
+    Heading(Signs.CLOUD, titleOf(trip), listOfNotNull(trip.car.name.takeIf { trip.car !== Cars.EDGE }, "${maxOf(1, trip.bytes / 1000)} kB").joinToString(", "), Ink.good)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Quiet("Open", onClick = open)
+        Quiet("Delete", Ink.over, onClick = delete)
+    }
+}
+
+/** Only the day is known there. */
+private fun titleOf(trip: CloudTrip): String = trip.day?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(java.sql.Date.valueOf(it.toString())) } ?: "Day not known"
 
 /** Remembers the folder, with lasting permission to write there. Returns what to tell the owner. */
 private fun keepFolder(context: Context, folder: Uri): String = try {

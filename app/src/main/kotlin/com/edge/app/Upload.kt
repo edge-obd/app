@@ -16,7 +16,7 @@ import org.json.JSONObject
 // For a small server of your own, still a draft. The request is the same as in an earlier recorder's upload script, with one checksum more.
 
 /** Trying again later will not help. The owner has to change something. */
-class Refused(message: String) : IOException(message)
+open class Refused(message: String) : IOException(message)
 
 /** Null unless it is a plain https address, so the token is never sent in the clear. */
 fun uploadAddress(server: String, fileName: String): URL? {

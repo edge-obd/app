@@ -1,7 +1,13 @@
 package com.edge.app
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,14 +48,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +68,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /* What the pages are built from, so that they look like one app: matt dark cards, line icons, one blue for what can be tapped. */
 
@@ -95,10 +110,16 @@ object Signs {
     val LIST = sign("M9 6h12 M9 12h12 M9 18h12 M4 6v.01 M4 12v.01 M4 18v.01")
     val FLAKE = sign("M12 3v18 M4.200 7.500l15.600 9 M19.800 7.500l-15.600 9")
     val RECORD = sign("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 9.500a2.500 2.500 0 1 0 0 5a2.500 2.500 0 1 0 0-5z")
+    val CAMERA = sign("M3.500 7.500h4l1.500-2.500h6l1.500 2.500h4v11.500h-17z M12 9.500a3.500 3.500 0 1 0 0 7a3.500 3.500 0 1 0 0-7z")
+    val VIDEO = sign("M3 7h12v10h-12z M15 10.800l6-3.300v9l-6-3.300")
+    val SPARK = sign("M11 3.500l1.800 5.200L18 10.500l-5.200 1.800L11 17.500l-1.800-5.200L4 10.500l5.200-1.800z M18 15.500v5 M15.500 18h5")
+    val MAIL = sign("M3 6h18v12.500H3z M3.500 6.500l8.500 6.500 8.500-6.500")
+    val BOOK = sign("M12 6.500C9.500 4.800 6.500 4.500 3 5v13.500c3.500-.500 6.500-.200 9 1.500c2.500-1.700 5.500-2 9-1.500V5c-3.500-.500-6.500-.200-9 1.500z M12 6.500V20")
     val PLAY = sign("M8 5l11 7-11 7z")
     val COG = sign("M12 6.500a5.500 5.500 0 1 0 0 11a5.500 5.500 0 1 0 0-11z M12 10.500a1.500 1.500 0 1 0 0 3a1.500 1.500 0 1 0 0-3z M12 3v3.500 M12 17.500V21 M3 12h3.500 M17.500 12H21 M5.600 5.600l2.500 2.500 M15.900 15.900l2.500 2.500 M18.400 5.600l-2.500 2.500 M8.100 15.900l-2.500 2.500")
     val FUEL = sign("M4.500 21V4h8.500v17 M3 21h11.500 M7 7.500h3.500v4H7z M13 12h2.500v5a2 2 0 0 0 4 0V9l-3-3")
     val ROAD = sign("M8 3L4 21 M16 3l4 18 M12 4v2.500 M12 10.500v3 M12 17.500V20")
+    val SHARE = sign("M12 15V3.500 M8 7.500l4-4 4 4 M7 11H5v9.500h14V11h-2")
     val CHART = sign("M4 4v16h16 M7.500 15.500l4-5 3 3 5-6.500")
 
     private fun sign(path: String): ImageVector = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
@@ -213,6 +234,21 @@ fun Quiet(text: String, colour: Color = MaterialTheme.colorScheme.primary, enabl
     onClick, Modifier.height(38.dp), enabled, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 14.dp),
     colors = ButtonDefaults.buttonColors(containerColor = RAISED, contentColor = colour, disabledContainerColor = RAISED.copy(alpha = .5f)),
 ) { Text(text, fontSize = 14.sp, maxLines = 1) }
+
+/** A brake disc that turns while something is being worked on. */
+@Composable
+fun Disk(what: String, size: Dp = 30.dp) {
+    val turn = if (LocalInspectionMode.current) remember { mutableFloatStateOf(40f) } else rememberInfiniteTransition(label = "disk").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "disk")
+    Canvas(Modifier.size(size).semantics { contentDescription = what }.graphicsLayer { rotationZ = turn.value }) {
+        val r = this.size.minDimension / 2
+        drawCircle(Brush.sweepGradient(listOf(Color(0xFF2A333B), Ink.cold, Color(0xFFEAFAFF), Color(0xFF2A333B))), r * .74f, style = Stroke(r * .5f))
+        drawCircle(Ink.grey, r * .30f, style = Stroke(r * .1f))
+        for (i in 0 until 8) {
+            val angle = i * PI.toFloat() / 4
+            drawCircle(Ink.back, r * .09f, center + Offset(cos(angle), sin(angle)) * (r * .74f))
+        }
+    }
+}
 
 /** A choice that drops down. */
 @Composable

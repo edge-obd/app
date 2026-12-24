@@ -213,12 +213,18 @@ class BluetoothTest {
         }
         pair(lx.name to lx.address)
         AppSettings(context).bluetooth = lx
+        AppSettings(context).autoRecord = false // With it on, see AutoRecordTest.
         assertFalse("still time", stoppedAfter(9, Phase.WAITING))
         assertTrue("parked", stoppedAfter(11, Phase.WAITING))
         assertFalse("driving", stoppedAfter(30, Phase.RECORDING))
         assertFalse("a drive starts the time again", stoppedAfter(6, Phase.WAITING, Phase.RECORDING, Phase.WAITING))
         AppSettings(context).bluetooth = null
         assertFalse("the cable is pulled out by hand", stoppedAfter(30, Phase.WAITING))
+    }
+
+    @Test fun `common adapters are listed by the names they give themselves`() {
+        for (name in listOf("OBDLink LX", "OBDII", "vLinker FD", "ELM327", "VEEPEAK", "V-LINKER", "Android-Vlink", "IOS-Vlink")) assertTrue(name, BluetoothAccess.looksRight(name))
+        for (name in listOf("SYNC", "Car audio", "", null)) assertFalse(name.orEmpty(), BluetoothAccess.looksRight(name))
     }
 
     @Test fun `the app asks for no search and no location`() {

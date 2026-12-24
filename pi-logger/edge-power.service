@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply Edge logger power state
+# Wake and nap can follow each other quickly. A start limit would stop the watching for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/opt/edge-logger/edge-power.sh

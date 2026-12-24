@@ -32,7 +32,7 @@ object BluetoothAccess {
     fun allowed(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
-    fun looksRight(name: String?): Boolean = listOf("OBD", "LINKER", "ELM").any { name.orEmpty().contains(it, ignoreCase = true) }
+    fun looksRight(name: String?): Boolean = listOf("OBD", "LINKER", "ELM", "VEEPEAK", "VGATE", "VLINK").any { name.orEmpty().contains(it, ignoreCase = true) }
 
     @SuppressLint("MissingPermission") // Checked by [allowed].
     fun paired(context: Context): List<Paired> = if (!allowed(context)) emptyList() else try {

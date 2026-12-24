@@ -1,0 +1,26 @@
+name = "edge-obd"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+keep_vars = true                   # What is set at Cloudflare, such as CLOSED, stays when this is put online again.
+
+[observability]
+enabled = false                    # No request logs.
+
+[vars]
+REPOSITORY = "edge-obd/receiver"   # Private. The key for it is the secret GITHUB_KEY, never in a file.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "edge-obd"
+database_id = "put the number of your database here"
+
+[[ratelimits]]
+name = "PACE"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+# Only with a domain on this Cloudflare account. NEWS_FROM (an address of that domain) and NEWS_TO (confirmed at Cloudflare)
+# are secrets. Without them addresses are only kept in the table "news".
+# [[send_email]]
+# name = "MAIL"

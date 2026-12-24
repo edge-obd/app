@@ -2,130 +2,255 @@ package com.edge.app
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.edge.core.EngineLog
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What one trip shows: findings first, then a chart of each reading. [here]: this page is the one in view, so Back belongs to it. */
+private class Loaded(val report: TripReport, val graphs: List<Graph>, val samples: List<History.Sample>, val moments: List<Moment>, val films: List<Film>, val engine: EngineLog?)
+
+/** One trip: what stood out, the video, the drive over time, and each part of the car. [here]: this page is the one in view, so Back belongs to it. */
 @Composable
 fun ReportScreen(title: String, trip: Trip, here: Boolean = true, close: () -> Unit) {
     BackHandler(here, close)
     val context = LocalContext.current
-    var result by remember(trip.id) { mutableStateOf<Result<TripReport>?>(null) }
-    LaunchedEffect(trip.id) { result = withContext(Dispatchers.IO) { read(trip, context) } }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(close) { Text("Back") }
-            Text(title, color = Ink.text, fontSize = 18.sp)
+    val scope = rememberCoroutineScope()
+    val store = remember { FilmStore.of(context) }
+    var result by remember(trip.id) { mutableStateOf<Result<Loaded>?>(null) }
+    var films by remember(trip.id) { mutableStateOf<List<Film>>(emptyList()) }
+    LaunchedEffect(trip.id) {
+        result = withContext(Dispatchers.IO) { read(trip, context, store) }
+        films = result?.getOrNull()?.films.orEmpty()
+    }
+    val look = remember(trip.id) { Look() }
+    var ai by rememberSaveable(trip.id) { mutableStateOf(false) }
+    var sharing by remember(trip.id) { mutableStateOf<Film?>(null) }
+    sharing?.let { film -> ShareDialog(trip, films, film) { sharing = null } }
+    val settings = remember { AppSettings(context) }
+    var sound by remember { mutableStateOf(settings.engineSound) }
+    val engine = result?.getOrNull()?.engine
+    LaunchedEffect(look.playing && sound, engine) { if (look.playing && sound && engine != null) playEngine(engine, trip.car.cylinders, look) }
+    LaunchedEffect(here) { if (!here) look.playing = false }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { look.playing = false }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Quiet("Back", onClick = close)
+            Text(title, Modifier.weight(1f), color = Ink.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (result == null) Disk("Reading the trip")
         }
-        val report = result
+        val known = result
         when {
-            report == null -> Text("Reading the trip.", color = Ink.dim, fontSize = 18.sp)
-            report.isFailure -> Text(report.exceptionOrNull()?.message ?: "This trip cannot be read.", color = Ink.text, fontSize = 18.sp)
-            else -> ReportView(report.getOrThrow())
+            known == null -> Page { Card { Heading(Signs.CHART, "Reading the trip", "This takes a moment the first time.") } }
+            known.isFailure -> Page { Card { Heading(Signs.WARNING, "This trip cannot be read", known.exceptionOrNull()?.message.orEmpty(), Ink.watch) } }
+            else -> known.getOrThrow().let { data ->
+                ReportView(data.report, data.graphs, data.samples, data.moments, films, look, { look.playing = false; ai = true }, { look.playing = false; sharing = it }, sound.takeIf { engine != null }, { sound = it; settings.engineSound = it }) { film ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.keep(film, if (film.kept == Kept.OWNER) Kept.NO else Kept.OWNER) }
+                        films = withContext(Dispatchers.IO) { store.of(trip.id) }
+                    }
+                }
+            }
         }
     }
+    if (ai) AiScreen(here) { ai = false } // Over the trip, which stays below as it is.
 }
 
-private fun read(trip: Trip, context: Context): Result<TripReport> = try {
+private fun read(trip: Trip, context: Context, store: FilmStore): Result<Loaded> = try {
     val report = reportOf(trip.csv)
     val codes = codesOf(trip.info)?.let { CodeBook(context).let { book -> listOfNotNull(codeFinding(it, trip.car, book), testFinding(it, trip.car, book)) } }.orEmpty()
-    Result.success(TripReport(codes + report.findings, report.charts, report.km, report.odometerKm, report.values))
+    val graphs = Graphs.ofTrip(Guides.of(trip.car))
+    Result.success(Loaded(report.with(codes), graphs, samplesOf(trip.csv, trip.car, graphs), momentsOf(trip.csv, report.hardStops), store.of(trip.id), EngineLog.of(trip.csv)))
 } catch (e: IOException) {
     Result.failure(e)
 }
 
+/** Seconds of road before the moment itself, to see how it came to it. */
+private const val LEAD_S = 5.0
+private const val FEW = 6
+
 @Composable
-fun ReportView(report: TripReport) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (finding in report.findings) {
-            val colour = when (finding.level) {
-                Level.NONE -> Ink.text
-                Level.WATCH -> Ink.watch
-                Level.OVER -> Ink.over
-            }
-            val word = when (finding.level) {
-                Level.NONE -> ""
-                Level.WATCH -> ": watch this"
-                Level.OVER -> ": over the limit"
-            }
-            Column {
-                Text(finding.title + word, color = colour, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(finding.text, color = Ink.text, fontSize = 15.sp)
-                finding.parts?.let { Text("Look at: $it", color = Ink.dim, fontSize = 15.sp) }
-            }
-        }
-        Text("Limits are provisional, not proven for this car. Parts are hints where to look first, not a verdict." + if (report.findings.any { "*" in it.title }) " * Ford-only, not verified." else "", color = Ink.dim, fontSize = 13.sp)
-        report.charts.forEach { Chart(it) }
+fun ReportView(
+    report: TripReport, graphs: List<Graph>, samples: List<History.Sample>, moments: List<Moment> = emptyList(), films: List<Film> = emptyList(),
+    look: Look = remember { Look() }, analyze: () -> Unit = {}, share: (Film) -> Unit = {}, sound: Boolean? = null, setSound: (Boolean) -> Unit = {}, keep: (Film) -> Unit = {},
+) = Page {
+    val parts = report.findings.filter { it.title != "Trip" }
+    Overview(report, parts)
+    if (films.isNotEmpty()) FilmCard(films, look, share, sound, setSound, keep)
+    if (moments.isNotEmpty()) MomentsCard(moments, films, look)
+    if (samples.size > 1) TripGraphs(graphs, samples, films, moments, look)
+    AiCard(analyze)
+    Section("The car")
+    for (finding in parts.sortedByDescending { it.level }) FindingCard(finding)
+    Dim("Limits are provisional, not proven for this car. Parts are hints where to look first, not a verdict." + if (parts.any { "*" in it.title }) " * Ford-only, not verified." else "")
+}
+
+/** The same graphs as on the Readings page, over the part of the trip that lies in the window. */
+@Composable
+private fun TripGraphs(graphs: List<Graph>, samples: List<History.Sample>, films: List<Film>, moments: List<Moment>, look: Look) {
+    val end = samples.last().at
+    var window by remember(end) { mutableStateOf(Stretch(0.0, end)) }
+    // Goes along with the video and with what was picked. In between the owner may move it anywhere.
+    LaunchedEffect(look.at, look.jumps, look.playing) { if (look.picked || look.playing) window = window.copy(start = windowFor(look.at, window.start, window.length, end)) }
+    val shown = remember(samples, window) { samples.filter { it.at in window.start..window.stop } }
+    val at = look.at.takeIf { look.picked || look.playing }
+    val pick = { time: Double -> look.playing = false; look.go(time) }
+    val speed = remember(graphs) { graphs.takeWhile { it.title != "Road speed" }.takeIf { it.size < graphs.size }?.sumOf { it.traces.size } ?: 0 }
+
+    TripWindow(window, end, samples, speed, films, moments, at, { look.playing = false; window = it }, pick)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (at != null) Chip("${showTime(at)}  ✕", true) { look.letGo() } else Dim("Tap a graph to see all values at that moment.")
+    }
+    var first = 0
+    for (graph in graphs) {
+        val from = first
+        first += graph.traces.size
+        if (samples.any { sample -> graph.traces.indices.any { sample.values[from + it] != null } })
+            GraphTile(graph, from, shown, window.stop, window.length, at?.takeIf { it in window.start..window.stop }, showTime(window.start), showTime(window.stop), pick)
     }
 }
 
-/** A line over the trip. The zones of the gauge lie behind it. Where readings are missing, the line has a gap. */
+private fun signOf(finding: String): ImageVector = when (finding.trimEnd('*')) {
+    "Coolant" -> Signs.THERMO
+    "Warm-up" -> Signs.CLOCK
+    "Transmission", "Converter clutch", "Shifting" -> Signs.COG
+    "Battery", "Alternator control" -> Signs.BATTERY
+    "Boost", "Boost control" -> Signs.GAUGE
+    "Fuel trim", "Fuel rail pressure" -> Signs.FUEL
+    "Misfires", "Knock learning" -> Signs.BOLT
+    else -> Signs.ENGINE
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chart(series: Series) {
-    val low = series.points.minOf { it.second }
-    val high = series.points.maxOf { it.second }
-    val pad = maxOf((high - low) * 0.08, 0.5)
-    val bottom = low - pad
-    val top = high + pad
-    val end = maxOf(series.points.last().first, 1.0)
-    Column(Modifier.fillMaxWidth().background(Ink.tile, RoundedCornerShape(12.dp)).padding(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(series.title, color = Ink.text, fontSize = 16.sp)
-            Text("${show(low, series.decimals)} to ${show(high, series.decimals)} ${series.unit}", color = Ink.dim, fontSize = 14.sp)
+private fun Overview(report: TripReport, parts: List<Finding>) {
+    val asks = parts.filter { it.level != Level.NONE }.sortedByDescending { it.level }
+    val colour = colourOf(asks.firstOrNull()?.level ?: Level.NONE)
+    Card(colour) {
+        Heading56(if (asks.isEmpty()) Signs.CHECK else Signs.WARNING, if (asks.isEmpty()) "Nothing stood out" else if (asks.size == 1) "1 thing to look at" else "${asks.size} things to look at", colour)
+        for (one in asks) Line(one.title, "", colourOf(one.level), signOf(one.title))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Number(showTime(report.seconds), "recorded")
+            Number(show(report.km, 1), "km")
+            Number(show(report.topSpeed), "km/h at most")
         }
-        Canvas(Modifier.fillMaxWidth().height(120.dp).padding(vertical = 6.dp).clipToBounds()) {
-            fun x(time: Double) = (time / end * size.width).toFloat()
-            fun y(value: Double) = ((top - value) / (top - bottom) * size.height).toFloat()
-            var from = series.gauge?.from ?: 0.0
-            series.gauge?.bands?.forEach { band ->
-                val upper = y(band.end).coerceIn(0f, size.height)
-                val lower = y(from).coerceIn(0f, size.height)
-                drawRect(colourOf(band.zone).copy(alpha = 0.18f), Offset(0f, upper), Size(size.width, lower - upper))
-                from = band.end
+        val more = report.findings.firstOrNull { it.title == "Trip" }?.text.orEmpty().substringAfter("km/h", "").trimStart('.', ' ')
+        if (more.isNotEmpty()) Dim(more)
+    }
+}
+
+@Composable
+private fun Heading56(sign: ImageVector, title: String, colour: Color) =
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Badge(sign, colour, 56.dp)
+        Text(title, Modifier.weight(1f), color = Ink.text, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+    }
+
+@Composable
+private fun Number(value: String, what: String) = Column {
+    Text(value, color = Ink.text, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    Text(what, color = Ink.dim, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
+}
+
+/** [sound]: null when the trip has no engine speed to make it from. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilmCard(films: List<Film>, look: Look, share: (Film) -> Unit, sound: Boolean?, setSound: (Boolean) -> Unit, keep: (Film) -> Unit) = Card {
+    FilmView(films, look)
+    val film = filmAt(films, look.at)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Quiet(if (look.playing) "Pause" else "Play", enabled = film != null) { look.playing = !look.playing }
+        Quiet("- 10 s", Ink.grey) { look.go(look.at - 10) }
+        Quiet("+ 10 s", Ink.grey) { look.go(look.at + 10) }
+        if (sound != null) Quiet(if (sound) "Sound on" else "Sound off", if (sound) Ink.good else Ink.grey) { setSound(!sound) }
+    }
+    if (film != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Quiet("Share") { share(film) }
+        Quiet(if (film.kept == Kept.OWNER) "Kept" else "Keep", if (film.kept == Kept.OWNER) Ink.good else Ink.grey) { keep(film) }
+    }
+    if (sound == true) Dim("Engine sound made from the recorded engine speed, load and boost. The camera records no sound.")
+    Dim(
+        when (film?.kept) {
+            null -> "Tap a moment, or a blue stretch of the bar below."
+            Kept.OWNER -> "You keep this minute. It is never removed to make room."
+            Kept.JOLT -> "Kept by itself because of a hard stop or a jolt. Tap Keep so that it always stays."
+            Kept.NO -> "The oldest video goes when the room for it is full. Tap Keep to hold on to this minute."
+        },
+    )
+}
+
+@Composable
+private fun MomentsCard(moments: List<Moment>, films: List<Film>, look: Look) {
+    var all by remember { mutableStateOf(false) }
+    Card {
+        Heading(Signs.LIST, "Moments", if (films.isEmpty()) "Tap one to see all readings at that time." else "Tap one to see the road and all readings at that time.")
+        for (one in if (all) moments else moments.take(FEW)) Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                val start = maxOf(0.0, one.at - LEAD_S)
+                val film = filmAt(films, start) ?: filmAt(films, one.at)
+                look.go(if (film == null) one.at else maxOf(start, film.from))
+                look.playing = film != null
+            }.padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Badge(one.sign, Ink.cold, 32.dp)
+            Column(Modifier.weight(1f)) {
+                Text(one.title + if (one.count > 1) ", ${one.count} times" else "", color = Ink.text, fontSize = 15.sp, lineHeight = 19.sp)
+                if (one.text.isNotEmpty()) Dim(one.text)
             }
-            val line = Path()
-            var last: Double? = null
-            for ((time, value) in series.points) {
-                if (last == null || time - last!! > 5) line.moveTo(x(time), y(value)) else line.lineTo(x(time), y(value))
-                last = time
-            }
-            drawPath(line, Ink.text, style = Stroke(2.dp.toPx()))
+            if (filmAt(films, one.at) != null) Icon(Signs.PLAY, "With video", tint = Ink.cold)
+            Text(showTime(one.at), color = Ink.dim, fontSize = 14.sp, maxLines = 1)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("0:00", color = Ink.dim, fontSize = 12.sp)
-            Text(showTime(end), color = Ink.dim, fontSize = 12.sp)
-        }
+        if (moments.size > FEW) Quiet(if (all) "Show fewer" else "Show all ${moments.size}") { all = !all }
+    }
+}
+
+@Composable
+private fun FindingCard(finding: Finding) {
+    val colour = if (finding.level != Level.NONE) colourOf(finding.level) else if ("Not " in finding.text || "not be told" in finding.text) Ink.grey else Ink.good
+    // The first sentence says the most important. A point inside a number does not end it.
+    val first = finding.text.substringBefore(". ").trimEnd('.')
+    val rest = finding.text.removePrefix(first).trimStart('.', ' ')
+    val pills = when (finding.level) {
+        Level.NONE -> emptyList()
+        Level.WATCH -> listOf("Watch this" to colour)
+        Level.OVER -> listOf("Over the limit" to colour)
+    }
+    if (rest.isEmpty() && finding.parts == null) Card { Heading(signOf(finding.title), finding.title, first, colour) }
+    else Fold(signOf(finding.title), finding.title, first, colour, start = finding.level != Level.NONE, edge = colour.takeIf { finding.level != Level.NONE }, pills = pills) {
+        if (rest.isNotEmpty()) Text(rest, color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp)
+        finding.parts?.let { Line("Look at: $it", "", Ink.watch, Signs.WRENCH) }
     }
 }
