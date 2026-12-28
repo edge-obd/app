@@ -111,10 +111,20 @@ class HealthTest {
         csv.writeText("changed") // The kept numbers are used.
         val again = Health(store, cache).summaries(Cars.EDGE).single()
         assertEquals(first.values, again.values)
+        assertEquals(true, first.notes!!.coldStart)
+        assertEquals("kept too", keptNotes(first.notes!!).toString(), keptNotes(again.notes!!).toString())
         assertNull(again.odometerKm)
         assertTrue(store.delete(store.list().first { it.id == first.id }))
         assertEquals(0, Health(store, cache).summaries(Cars.EDGE).size)
         assertEquals(emptyList<String>(), cache.list()!!.filter { first.id in it })
+    }
+
+    @Test fun `what was noted of a turbo engine is kept, and what was not told stays unknown`() {
+        val all = notesOf(org.json.JSONObject(keptNotes(TurboNotes(true, listOf(1, 4, 0), listOf(0, 3, 0), 40.0, 90.5, -.45, 7, 15.0, 104.0, setOf("EOT (°C)"))).toString()))
+        assertEquals(listOf(true, listOf(1, 4, 0), listOf(0, 3, 0), 40.0, 90.5, -.45, 7, 15.0, 104.0, setOf("EOT (°C)")), listOf(all.coldStart, all.misfires, all.misfiresCold, all.fuelFrom, all.fuelTo, all.octane, all.knocks, all.chargeOver, all.oilTop, all.told))
+        val none = notesOf(org.json.JSONObject(keptNotes(TurboNotes()).toString()))
+        assertTrue(listOf(none.coldStart, none.misfires, none.misfiresCold, none.fuelFrom, none.fuelTo, none.octane, none.knocks, none.chargeOver, none.oilTop).all { it == null })
+        assertEquals(emptySet<String>(), none.told)
     }
 
     private fun service(doneMiles: Double? = 120_000.0, everyMiles: Double? = 5000.0, doneMillis: Long? = null, everyMonths: Int? = null) = Service("Engine oil", doneMiles, doneMillis, everyMiles, everyMonths)
@@ -171,14 +181,14 @@ class HealthTest {
         for (car in com.edge.core.Cars.ALL) {
             val trips = demoTrips(car, NOW)
             val trends = trendsOf(trips)
-            for (word in listOf("Steady.", "Worse than before.") + if (car === com.edge.core.Cars.EDGE) listOf("Better than before.") else emptyList()) {
+            for (word in listOf("Steady.", "Worse than before.") + if (car.ecoBoost) listOf("Better than before.") else emptyList()) {
                 assertTrue("${car.name}: $word", trends.any { word in it.text })
             }
-            assertEquals(car.name, Guides.of(car).turbo, trends.any { it.metric == Metric.BOOST_RISE })
+            assertEquals(car.name, if (car.ecoBoost) "TCBP_DSD (kPa)" in car.columnsByHeader else Guides.of(car).turbo, trends.any { it.metric == Metric.BOOST_RISE })
             val history = codeHistoryOf(trips)
             assertEquals(listOf("P0456", "P0171"), history.seen.map { it.code }.sortedDescending())
             assertEquals("cleared once", 1, history.clearedBefore.size)
-            assertEquals(car === com.edge.core.Cars.EDGE, batteryLines(trips) { "" }.isNotEmpty())
+            assertEquals(car === Cars.EDGE || car === Cars.EDGE20, batteryLines(trips) { "" }.isNotEmpty())
         }
         val file = temp.newFile()
         val log = demoService(file, NOW)

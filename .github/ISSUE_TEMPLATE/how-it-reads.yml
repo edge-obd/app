@@ -1,0 +1,83 @@
+name: How does it read on my car?
+description: You tried Edgetastic on a car. Every report helps, also when it did not work. About ten minutes.
+title: "Reads on: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every report helps, also when it did not work. Thank you!
+
+        **This page is public.** You need a free GitHub account, and your user name shows. Please post no identification number (VIN), number plate, name, place, adapter serial number, key or trip file. Look at a screenshot before you add it.
+
+        **Did a new warning light come on, or did the car behave oddly?** Unplug the adapter first. Then write that at the top of the last text box.
+  - type: input
+    id: car
+    attributes: {label: "Car and model year", placeholder: "Ford Escape, 2018"}
+    validations: {required: true}
+  - type: dropdown
+    id: engine
+    attributes:
+      label: "Engine"
+      options:
+        - "2.0L EcoBoost"
+        - "1.0L EcoBoost, 3 cylinders"
+        - "1.5L EcoBoost, 3 cylinders"
+        - "1.5L EcoBoost, 4 cylinders"
+        - "1.6L EcoBoost"
+        - "2.3L EcoBoost"
+        - "2.7L EcoBoost V6"
+        - "3.0L EcoBoost V6"
+        - "3.5L EcoBoost V6"
+        - "Another engine (say which one in the last text box)"
+        - "I am not sure"
+    validations: {required: true}
+  - type: input
+    id: gearbox
+    attributes: {label: "Transmission, if you know it", placeholder: "automatic, 6 gears"}
+  - type: input
+    id: adapter
+    attributes: {label: "Adapter: maker, model, USB or Bluetooth", placeholder: "OBDLink MX+, Bluetooth"}
+    validations: {required: true}
+  - type: input
+    id: phone
+    attributes: {label: "Phone and Android version", placeholder: "Samsung Galaxy A12, Android 12"}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: "Edgetastic version", description: "It stands in the app at the top of Settings.", placeholder: "0.11.0"}
+  - type: dropdown
+    id: type
+    attributes:
+      label: "Did the app find the right car by itself?"
+      options:
+        - "Yes, the right one"
+        - "It found a wrong one"
+        - "No, I had to pick from the list"
+        - "It never got a connection"
+    validations: {required: true}
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: "What showed a number that makes sense?"
+      description: "Tick what worked. No number, or `--`, means that the car did not answer."
+      options:
+        - label: "Coolant temperature"
+        - label: "Boost"
+        - label: "Fuel rail pressure"
+        - label: "Fuel trim"
+        - label: "Misfires, with one bar per cylinder"
+        - label: "Battery voltage"
+        - label: "Reading trouble codes"
+        - label: "The drive was recorded and is under Trips"
+  - type: textarea
+    id: more
+    attributes:
+      label: "What was missing, wrong or odd?"
+      description: "For example a number that does not fit the car's own gauge, a connection that broke off, or anything you did not understand."
+  - type: checkboxes
+    id: private
+    attributes:
+      label: "Before you send"
+      options:
+        - label: "No VIN, plate, name, place, key or trip file is in this report or in its pictures."
+          required: true

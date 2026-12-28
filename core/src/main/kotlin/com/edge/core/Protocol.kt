@@ -7,7 +7,7 @@ import java.util.Locale
  * Read-only link to the engine computer. Port of an earlier recorder for the Raspberry Pi, made ready for other cars.
  *
  * Only requests in [CarProfile.allowed] can be sent: adapter setup, Mode 01 reads, the maker's own Mode 22 reads and
- * reading trouble codes, the freeze frame (Mode 02) and the car's own test results (Mode 06). There is no write, clear, routine or programming request here.
+ * reading trouble codes, the freeze frame (Mode 02), the car's own test results (Mode 06) and what the car is (0902). There is no write, clear, routine or programming request here.
  */
 
 // ---- understanding replies --------------------------------------------------------------------
@@ -63,6 +63,15 @@ private val HEX_LINE = Regex("[0-9A-F ]+")
 /** False when the adapter said something else, such as "?", "STOPPED" or "CAN ERROR". */
 private fun readable(lines: List<String>) = lines.all { it == NO_DATA || HEX_LINE.matches(it) }
 
+/**
+ * The car's own number in the answer to [NUMBER]: 17 letters and digits. Empty when the answer is whole but holds something else, as
+ * a computer does that was never told its number. Null when it is not whole.
+ */
+internal fun numberOf(data: IntArray): String? {
+    if (data.size != 20 || data[0] != 0x49 || data[1] != 2 || data[2] != 1) return null
+    return String(CharArray(17) { data[3 + it].toChar() }).takeIf(CarType::wellFormed).orEmpty()
+}
+
 // ---- the adapter -----------------------------------------------------------------------------
 
 internal open class AdapterError(message: String) : Exception(message)
@@ -73,9 +82,15 @@ internal class Interrupted : AdapterError("The adapter spoke by itself. It may h
 /** A null [command] reads the keys one at a time. */
 internal class Group(val interval: Double, val keys: List<String>, val command: String?)
 
+/** What an earlier trip found out: how to ask, which of the maker's own readings were [asked] for and answered ([own]). Null [cylinders]: not asked then. */
+internal class Learned(val groups: List<Group>, val asked: List<String>, val own: List<String>, val cylinders: List<String>?, val uses: Int)
+
 private val IDENTITY = Regex("^(ELM327|STN\\d+|OBDLINK)\\b")
 private val VOLTS = Regex("(\\d+(?:\\.\\d+)?)V?")
 private const val MAX_REPLY = 1024
+
+/** Reaches the phone's own log. Never what the car said, only how it looked. */
+private val LOG = java.util.logging.Logger.getLogger("Edgetastic")
 private const val QUIET_MS = 50
 
 /**
@@ -93,6 +108,12 @@ private const val SILENCE_S = .015
 
 /** How long the freeze frame and the test results may take together, in seconds. No reading is recorded meanwhile. */
 private const val EXTRAS_S = 15.0
+
+/** How long the question what the car is may hold up a recording, in seconds. */
+private const val NUMBER_S = 5.0
+
+/** No name of an adapter or chip is longer. Should an answer of the car ever run into it, nothing of worth is kept. */
+private const val NAME_CHARS = 24
 internal const val LISTEN_MS = 6 // Before every request. A little more than the USB chip may hold a reply.
 
 /**
@@ -103,7 +124,7 @@ internal const val LISTEN_MS = 6 // Before every request. A little more than the
  * is left can be another request: "0104" would become "04", which clears codes. [exchange] enforces the
  * rule itself, so a caller that forgets it sends nothing instead of something dangerous.
  */
-internal class Adapter(private val link: SerialLink, private val pace: Pace, private val car: CarProfile = Cars.EDGE, /** The setup that worked last time. */ firstWay: Int = 0) : AutoCloseable {
+internal class Adapter(private val link: SerialLink, private val pace: Pace, val car: CarProfile = Cars.EDGE, /** The setup that worked last time. */ firstWay: Int = 0) : AutoCloseable {
     /** LOST: only ATI may be sent. IDENTIFIED: adapter commands too. READY: also reads to the car. */
     private enum class State { LOST, IDENTIFIED, READY }
 
@@ -128,6 +149,10 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
 
     /** Above 0 when frames come filled up to 8 bytes, below 0 when cut to size. Counts to 3, so that one damaged reply does not change it. */
     private var fill = 0
+
+    /** The same for the last frame of a long reply. */
+    private var end = 0
+    private var told = 0
 
     val ready: Boolean get() = state == State.READY
 
@@ -175,7 +200,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         if (wire.notOpened(lines)) return lines
         connected = true
         val answer = wire.clean(lines)
-        if (!found) found = wire.payload(answer, fill).isNotEmpty()
+        if (!found) found = wire.payload(answer, fill, end).isNotEmpty()
         return answer
     }
 
@@ -219,7 +244,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         for (attempt in 1..2) {
             val name = exchange("ATI").firstOrNull { IDENTITY.containsMatchIn(it) } ?: continue
             if (extra || !onlyNoise(link.read(QUIET_MS + link.lagMs))) continue
-            identity = name
+            identity = name.take(NAME_CHARS)
             state = State.IDENTIFIED
             return true
         }
@@ -282,6 +307,8 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         val fine = readable(lines) && (understood || wire.refused(lines, mode))
         if (!fine) state = State.LOST
         fill = (fill + wire.filling(lines)).coerceIn(-3, 3)
+        end = (end + wire.ending(lines)).coerceIn(-3, 3)
+        if (!fine && told < 12) { told++; LOG.info("Not readable, mode $mode: ${shape(lines)}") }
         return fine
     }
 
@@ -289,8 +316,8 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
     internal fun readOne(command: String): IntArray? {
         val fixed = command in PAGES || command in ON_REQUEST || command in car.ownPages
         val size = ON_REQUEST[command] ?: car.ownPages[command] ?: learned[command] ?: if (fixed) 4 else STANDARD.getValue(command).size
-        val lines = exchange(if (fixed) command else command + count)
-        val data = wire.payload(lines, fill)
+        val lines = exchange(if (fixed || size > 5) command else command + count) // A longer answer has several frames, and counting may cut it.
+        val data = wire.payload(lines, fill, end)
         val good = data.size == size + 2 && data[0] == 0x41 && data[1] == command.substring(2).toInt(16)
         if (good && command == PAGES[0]) alone = wire.alone(lines)
         return if (judge(lines, "01", good) && good) data.copyOfRange(2, data.size) else null
@@ -308,7 +335,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         for (attempt in 1..4) {
             val size = insist {
                 val lines = exchange(key + count)
-                val data = wire.payload(lines, fill)
+                val data = wire.payload(lines, fill, end)
                 val good = data.size in 3..7 && data[0] == 0x41 && data[1] == key.substring(2).toInt(16)
                 if (judge(lines, "01", good) && good) data.size - 2 else null
             } ?: return false
@@ -324,7 +351,8 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
     fun readGroup(group: Group): Map<String, Double> {
         if (group.command == null) return sample(group.keys)
         val lines = exchange(group.command)
-        val readings = groupOf(wire.payload(lines, fill), group.keys)
+        val readings = groupOf(wire.payload(lines, fill, end), group.keys)
+        if (group.command.length % 2 == 1 && group.command.last() == '1' && firstOnly(lines)) cutShort++
         return if (judge(lines, "01", readings != null) && readings != null) readings else emptyMap()
     }
 
@@ -344,7 +372,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         val straight = direct && key !in car.quick && key !in slow
         if (straight) direct = ++directMisses <= 3 // Until this one is answered. After three in a row the old way is used again.
         val lines = exchange(if (key in car.quick && key !in slow) key + "1" else if (straight) directly(key) else key)
-        val value = ownOf(wire.payload(lines, fill), key, car.own.getValue(key))
+        val value = ownOf(wire.payload(lines, fill, end), key, car.own.getValue(key))
         if (!judge(lines, "22", value != null)) return null
         if (straight) { directMisses = 0; direct = true }
         return value
@@ -376,7 +404,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         val result = linkedMapOf<String, Any?>("chip" to null)
         try {
             ensureReady()
-            chip = exchange(WHICH_CHIP).firstOrNull { it.startsWith("STN") }
+            chip = exchange(WHICH_CHIP).firstOrNull { it.startsWith("STN") }?.take(NAME_CHARS)
         } catch (e: AdapterError) {
             // Not known then.
         }
@@ -388,7 +416,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         val key = found.firstOrNull { it !in car.quick && it !in slow } ?: return result
         fun ask(command: String): Boolean {
             val lines = exchange(command)
-            return judge(lines, "22", ownOf(wire.payload(lines, fill), key, car.own.getValue(key)) != null) && ready
+            return judge(lines, "22", ownOf(wire.payload(lines, fill, end), key, car.own.getValue(key)) != null) && ready
         }
         val before = timed { ask(key) }
         val after = timed { ask(directly(key)) }
@@ -398,7 +426,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         result["new_ms"] = after
         result["used"] = direct
         if (direct && found.containsAll(PACK)) for (command in PACKS) {
-            val together = timed { exchange(command).let { judge(it, "22", packOf(wire.payload(it, fill)) != null) } }
+            val together = timed { exchange(command).let { judge(it, "22", packOf(wire.payload(it, fill, end)) != null) } }
             result["three_ms"] = together ?: continue
             result["three_by"] = command.last().toString()
             break
@@ -505,7 +533,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
             ensureReady()
             val codes = try {
                 val lines = exchange(mode)
-                val list = wire.codes(lines, mode, fill)
+                val list = wire.codes(lines, mode, fill, end)
                 if (!judge(lines, mode, list != null)) continue
                 list
             } catch (e: AdapterError) {
@@ -526,6 +554,9 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
      * Asks for the trouble codes of the engine computer. A list the car did not give, or gave damaged, is null and never
      * an empty list, so "no codes" is only said when the car said it.
      */
+    /** Whether the engine light is on, and how many codes the car says it has stored. One question. */
+    fun readLamp(): Lamp? = if (!ready) null else readOne(LAMP)?.let { Lamp(it[0] and 0x80 != 0, it[0] and 0x7F) }
+
     fun readCodes(): TroubleCodes = atOwnPace {
         val lamp = insist { readOne(LAMP) }
         val announced = lamp?.let { it[0] and 0x7F }
@@ -571,7 +602,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
             ensureReady()
             val got = try {
                 val lines = exchange(command)
-                val answer = read(wire.payload(lines, fill))
+                val answer = read(wire.payload(lines, fill, end))
                 if (!judge(lines, command.take(2), answer != null)) continue
                 answer
             } catch (e: AdapterError) {
@@ -633,9 +664,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         val results = ArrayList<TestResult>()
         val unread = ArrayList<Int>()
         val offered = try {
-            offered(TEST_PAGES, until) { data, page ->
-                if (data.size == 6 && data[0] == 0x46 && data[1] == page.substring(2).toInt(16)) data.drop(2) else null
-            } ?: return null
+            offered(TEST_PAGES, until, ::testPage) ?: return null
         } catch (e: AdapterError) {
             return null
         }
@@ -665,6 +694,20 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
             // Not told. The recorder sets the adapter up again before anything else is sent.
         }
         return null
+    }
+
+    /**
+     * The car's own number, only to tell the type from with [CarType.find]. It counts when it came twice the same and its check digit
+     * is right. Null when the car does not tell. Whoever calls this lets go of it at once: it is never kept, shown, logged or put in
+     * an error. Trouble here leaves the adapter to be set up again before the next request, as always.
+     */
+    fun readNumber(): String? {
+        if (wire !is CanWire) return null
+        return try {
+            steady(NUMBER, pace.now() + NUMBER_S, ::numberOf)?.takeIf(CarType::genuine)
+        } catch (e: AdapterError) {
+            null
+        }
     }
 
     // ---- finding out what this car answers ---------------------------------------------------
@@ -724,13 +767,40 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
         return (if (top == null || top[0] != 0) setOf("0124", "0134", "0144") else emptySet()) + (if (top == null || top[3] != 0) setOf("010B") else emptySet())
     }
 
-    /** Finds the fastest grouped request this adapter and PCM answer completely. */
+    /** Finds the fastest grouped request this adapter and PCM answer completely. Tries again when it only now became clear how long replies end. */
     private fun planGroup(interval: Double, keys: List<String>): Group {
+        var sure = knownEnd(end)
+        var best = tryGroup(interval, keys)
+        // Until one round was read with that knowledge. A drive planned without it stayed slow and lost readings for good.
+        for (again in 1..3) {
+            if (best.command != null || sure || end == 0) break
+            sure = knownEnd(end)
+            best = tryGroup(interval, keys)
+        }
+        // One at a time then, but without waiting after each reply for more.
+        if (best.command == null && !counted && alone && wire.counts) {
+            counted = true
+            keys.firstOrNull { STANDARD.getValue(it).parts.isEmpty() && !STANDARD.getValue(it).unproven }?.let(::tryCount)
+        }
+        LOG.info("Every $interval s: ${best.command ?: (keys.joinToString(" ") + " one at a time")}")
+        return best
+    }
+
+    private var counted = false
+
+    /**
+     * How often "1" brought only the first frame of a long reply. This adapter counts frames then, and "1" is not tried for the other
+     * groups: each try costs a whole new setup, over the air about two seconds. Twice, because a frame can also get lost.
+     */
+    private var cutShort = 0
+
+    private fun tryGroup(interval: Double, keys: List<String>): Group {
         val frames = framesFor(keys)
         val base = "01" + keys.joinToString("") { it.substring(2) }
         var best: Group? = null
         var bestTook = 0.0
         for (count in (if (alone || wire.direct) listOf("", frames.toString(), "1").distinct() else listOf(""))) {
+            if (count == "1" && frames > 1 && cutShort >= 2) continue
             ensureReady()
             val group = Group(interval, keys, base + count)
             val began = pace.now()
@@ -796,9 +866,87 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, pri
             .filter { group -> group.command != null || !group.keys.all { STANDARD.getValue(it).parts.isNotEmpty() } }
     }
 
-    fun fordSupported(): List<String> {
+    // ---- what an earlier trip learned --------------------------------------------------------
+
+    /** The groups a trip needs, as text: when the app asks for something else than back then, nothing old is used. */
+    private fun wantedGroups(supported: List<String>) = car.ways[way].groups.map { (interval, keys) -> interval to inOrder(keys.filter { it in supported }) }
+        .filter { (_, keys) -> keys.isNotEmpty() }.joinToString(";") { (interval, keys) -> "$interval ${keys.joinToString("")}" }
+
+    private fun offers() = has.sorted().joinToString("") { it.toString(16).padStart(2, '0') }
+
+    /** How this car answers over this adapter, for the next trip: finding it out takes about half a minute over Bluetooth. Null for cars before CAN. */
+    fun learnedNow(supported: List<String>, groups: List<Group>, asked: List<String>, own: List<String>, cylinders: List<String>?, uses: Int): Map<String, Any?>? {
+        if (wire !is CanWire || !found) return null
+        return linkedMapOf(
+            "adapter" to identity, "air" to (link.lagMs > 0), "offers" to offers(), "wanted" to wantedGroups(supported), "uses" to uses,
+            "fill" to fill, "end" to end, "alone" to alone, "count" to count, "chip" to chip, "direct" to direct, "slow" to slow.sorted(),
+            "groups" to groups.map { linkedMapOf("every" to it.interval, "keys" to it.keys, "ask" to it.command) },
+            "asked" to asked, "own" to own, "cylinders" to cylinders,
+        )
+    }
+
+    /**
+     * Takes that over, after the car has said the same list of readings as then. Each group is read once before it counts, and every
+     * later answer passes the same checks as always. Null: find everything out anew.
+     */
+    fun recall(kept: Map<*, *>, supported: List<String>): Learned? {
+        fun texts(name: String) = (kept[name] as? List<*>)?.map { it.toString() }
+        if (wire !is CanWire || kept["adapter"] != identity || kept["air"] != (link.lagMs > 0) || kept["offers"] != offers() || kept["wanted"] != wantedGroups(supported)) return null
+        val uses = (kept["uses"] as? Number)?.toInt() ?: return null
+        val asked = texts("asked") ?: return null
+        val own = texts("own")?.takeIf { it.all(car.own::containsKey) } ?: return null
+        val cylinders = if (kept["cylinders"] == null) null else texts("cylinders")?.takeIf { it.all(car.cylinderMisfires::containsKey) } ?: return null
+        val groups = (kept["groups"] as? List<*>)?.map { one ->
+            val group = one as? Map<*, *> ?: return null
+            val keys = (group["keys"] as? List<*>)?.map { it.toString() }?.takeIf { it.isNotEmpty() && it.all(supported::contains) } ?: return null
+            val ask = group["ask"]?.toString()
+            if (ask != null && ask !in car.allowed) return null
+            Group((group["every"] as? Number)?.toDouble() ?: return null, keys, ask)
+        }?.takeIf { it.isNotEmpty() } ?: return null
+        val before = listOf(fill, end)
+        fill = (kept["fill"] as? Number)?.toInt()?.coerceIn(-3, 3) ?: return null
+        end = (kept["end"] as? Number)?.toInt()?.coerceIn(-3, 3) ?: return null
+        val works = try {
+            groups.all { group -> group.command == null || (1..2).any { ensureReady(); readGroup(group).isNotEmpty() && ready } }
+        } catch (e: AdapterError) {
+            false
+        }
+        if (!works) {
+            fill = before[0]
+            end = before[1]
+            return null
+        }
+        alone = kept["alone"] == true
+        count = if (kept["count"] == "1") "1" else ""
+        chip = kept["chip"]?.toString()
+        direct = kept["direct"] == true && chip != null
+        slow.addAll(texts("slow").orEmpty().filter(car.own::containsKey))
+        LOG.info("Uses what an earlier trip learned, time ${uses + 1}")
+        return Learned(groups, asked, own, cylinders, uses + 1)
+    }
+
+    /** The cylinders this car counts misfires for. Asked only when its list of tests names them. */
+    fun misfiresSupported(): List<String> {
+        if (car.cylinderMisfires.isEmpty()) return emptyList()
+        val has = offered(listOf(CYLINDER_PAGE), pace.now() + EXTRAS_S, ::testPage) ?: return emptyList()
+        return car.cylinderMisfires.keys.filter { it.substring(2).toInt(16) in has && insist { readMisfires(it) } != null }
+    }
+
+    private fun testPage(data: IntArray, page: String): List<Int>? =
+        if (data.size == 6 && data[0] == 0x46 && data[1] == page.substring(2).toInt(16)) data.drop(2) else null
+
+    /** Misfires of one cylinder on this drive. Null when it did not answer or the answer is not whole. */
+    fun readMisfires(request: String): Double? {
+        val lines = exchange(request)
+        val tests = testsOf(wire.payload(lines, fill, end), request.substring(2).toInt(16))
+        // A whole answer without this count is no trouble on the wire, and no reason to set the adapter up again.
+        return if (judge(lines, "06", tests != null)) tests?.firstOrNull { it.test == THIS_DRIVE }?.value?.toDouble() else null
+    }
+
+    fun fordSupported(only: Set<String>? = null): List<String> {
         val found = ArrayList<String>()
         for (key in car.own.keys) {
+            if (only != null && key !in only) continue
             var answered = false
             for (attempt in 1..2) {
                 if (pace.stopped) return emptyList()

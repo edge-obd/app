@@ -42,6 +42,9 @@ internal class WireCar(
     /** A transmission computer that answers some requests too. Not on the Edge, which asks the engine computer alone. */
     var second = false
 
+    /** The last frame of a long reply is filled up when short ones are cut, or the other way round, as the vLinker FD seems to do it. */
+    var mixed = false
+
     /** Requests that came sooner after an answer than the one-wire standard allows. */
     var tooSoon = 0
 
@@ -61,6 +64,9 @@ internal class WireCar(
 
     /** Its own test results per monitor, each one test, unit, value, lowest, highest. Null: it does not answer mode 06. */
     var results: Map<Int, List<List<Int>>>? = null
+
+    /** Its own number, made up by the test. Null: it does not answer mode 09. */
+    var number: String? = null
 
     /** What the adapter and the car can do. All of it is a guess: only the real ones can tell. */
     var stn = seed % 4 != 3L
@@ -308,7 +314,8 @@ internal class WireCar(
             val shown = (if (headers) all + check(all) else all.drop(3)).map { "%02X".format(it) }
             return shown.joinToString(if (spaces) " " else "")
         }
-        val all = if (padded) frame + List(8 - frame.size) { 0 } else frame
+        val full = if (mixed && frame[0] shr 4 == 2) !padded else padded
+        val all = if (full) frame + List(8 - frame.size) { 0 } else frame
         val shown = all.map { "%02X".format(it) }
         val gap = if (spaces) " " else ""
         val head = if (style == Style.CAN) listOf(if (other) "7E9" else if (atBody) "72E" else "7E8") else listOf("18", "DA", "F1", if (other) "18" else "%02X".format(engine))
@@ -342,6 +349,7 @@ internal class WireCar(
             if (pairs.isEmpty() && saysNothingWithoutCodes && !kwp) return emptyList()
             return pairs.ifEmpty { listOf(0, 0) }.chunked(6).map { listOf(7, 0x40 or bytes[0]) + it + List(6 - it.size) { 0 } }
         }
+        if (bytes == listOf(9, 2)) return number?.let { all -> split(listOf(0x49, 2, 1) + all.map { it.code }) } ?: if (can) listOf(listOf(3, 0x7F, 9, 0x11)) else emptyList()
         val answer = ArrayList<Int>()
         when (bytes[0]) {
             1 -> {

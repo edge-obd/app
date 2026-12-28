@@ -70,6 +70,9 @@ internal open class Car(val pace: FakePace, var volts: String = "14.1V", var awa
     /** Characters lost when something is sent while the adapter is still busy. */
     var lose = 0
 
+    /** What the car says when it is asked what it is (0902). */
+    var number: () -> List<String> = { listOf("NO DATA") }
+
     /** Returns the whole text to send instead of the normal reply, prompt included, or null. */
     var garble: (String) -> String? = { null }
 
@@ -106,6 +109,7 @@ internal open class Car(val pace: FakePace, var volts: String = "14.1V", var awa
         if (cmd == "ATI") return listOf("ELM327 v1.3a")
         if (cmd == "ATRV") return listOf(volts)
         if (cmd.startsWith("AT")) return listOf("OK")
+        if (cmd == "0902") return if (awake) number() else listOf("NO DATA")
         if (cmd.length < 4 || cmd.take(2) !in setOf("01", "22")) return listOf("?")
         if (!awake) return listOf("NO DATA")
         if (cmd.startsWith("22")) {

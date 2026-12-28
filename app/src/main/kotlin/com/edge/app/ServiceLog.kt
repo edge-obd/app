@@ -96,8 +96,8 @@ fun dueOf(service: Service, miles: Double?, now: Long): Due {
         timeInMillis
     } else null
     val days = date?.let { Math.floorDiv(it - now, 24L * 3600 * 1000) }
-    val ahead = listOfNotNull(left?.let { "in about ${whole(it)} mi" }, days?.let { "in $it days" })
-    val over = listOfNotNull(left?.takeIf { it < 0 }?.let { "${whole(-it)} mi" }, days?.takeIf { it < 0 }?.let { "${-it} days" })
+    val ahead = listOfNotNull(left?.let { "in about ${Units.ofMiles(it)}" }, days?.let { "in $it days" })
+    val over = listOfNotNull(left?.takeIf { it < 0 }?.let { Units.ofMiles(-it) }, days?.takeIf { it < 0 }?.let { "${-it} days" })
     val past = (left != null && left < 0) || (days != null && days < 0)
     val soon = (left != null && left < SOON_MILES) || (date != null && date - now < SOON_MS)
     val text = when {

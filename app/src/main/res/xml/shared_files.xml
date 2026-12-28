@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only real trips and their video can be shared, and only what the owner picks. The demo folder is left out on purpose. -->
+<!-- Only real trips and their video can be shared, and only what the owner picks. The demo folder is left out on purpose.
+     "updates" is a newer version of the app on its way to Android's installer. -->
 <paths>
     <files-path name="trips" path="trips/" />
     <files-path name="films" path="films/" />
-    <cache-path name="manuals" path="manuals/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

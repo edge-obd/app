@@ -150,9 +150,18 @@ fun Card(edge: Color? = null, modifier: Modifier = Modifier, content: @Composabl
 
 /** An icon on a soft patch of its own color. */
 @Composable
-fun Badge(sign: ImageVector, colour: Color, size: Dp = 40.dp) = Box(
-    Modifier.size(size).background(colour.copy(alpha = .15f), RoundedCornerShape(size * .3f)), contentAlignment = Alignment.Center,
-) { Icon(sign, null, Modifier.size(size * .58f), tint = colour) }
+fun Badge(sign: ImageVector, colour: Color, size: Dp = 40.dp, off: Boolean = false) = Box(
+    Modifier.size(size).background((if (off) Ink.grey else colour).copy(alpha = if (off) .08f else .15f), RoundedCornerShape(size * .3f)), contentAlignment = Alignment.Center,
+) {
+    Icon(sign, if (off) "Off" else null, Modifier.size(size * .58f), tint = if (off) Ink.dim else colour)
+    // A line through it, with a dark edge so that it stands out from the icon.
+    if (off) Canvas(Modifier.size(size * .58f)) {
+        val end = Offset(this.size.width * .94f, this.size.height * .94f)
+        val start = Offset(this.size.width * .06f, this.size.height * .06f)
+        drawLine(Color(0xFF1C2126), start, end, this.size.width * .24f, StrokeCap.Round)
+        drawLine(Ink.grey, start, end, this.size.width * .09f, StrokeCap.Round)
+    }
+}
 
 @Composable
 fun Pill(text: String, colour: Color) = Text(
@@ -168,9 +177,9 @@ fun Dim(text: String) = Text(text, color = Ink.dim, fontSize = 13.sp, lineHeight
 
 /** Title and one line below it, beside the icon. */
 @Composable
-fun Heading(sign: ImageVector, title: String, note: String = "", colour: Color = Ink.cold, end: @Composable () -> Unit = {}) =
+fun Heading(sign: ImageVector, title: String, note: String = "", colour: Color = Ink.cold, off: Boolean = false, end: @Composable () -> Unit = {}) =
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Badge(sign, colour)
+        Badge(sign, colour, off = off)
         Column(Modifier.weight(1f)) {
             Text(title, color = Ink.text, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
             if (note.isNotEmpty()) Text(note, color = Ink.dim, fontSize = 13.sp, lineHeight = 17.sp)
@@ -183,7 +192,7 @@ fun Heading(sign: ImageVector, title: String, note: String = "", colour: Color =
 @Composable
 fun Fold(
     sign: ImageVector, title: String, note: String, colour: Color = Ink.cold, start: Boolean = false, edge: Color? = null, value: String = "",
-    pills: List<Pair<String, Color>> = emptyList(), always: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+    pills: List<Pair<String, Color>> = emptyList(), always: (@Composable ColumnScope.() -> Unit)? = null, off: Boolean = false, content: @Composable ColumnScope.() -> Unit,
 ) {
     var open by rememberSaveable(title) { mutableStateOf(start) }
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "turn")
@@ -192,7 +201,7 @@ fun Fold(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Open" else "Closed" }.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Heading(sign, title, note, colour) {
+            Heading(sign, title, note, colour, off) {
                 if (value.isNotEmpty()) Text(value, color = Ink.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Icon(Signs.DOWN, null, Modifier.size(22.dp).rotate(turn), tint = Ink.dim)
             }

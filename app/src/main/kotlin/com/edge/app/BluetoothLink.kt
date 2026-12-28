@@ -106,7 +106,7 @@ class BluetoothOpener(private val context: Context) {
         } catch (e: Exception) { // Out of reach, switched off, or permission taken back.
             Log.w("EdgeBluetooth", "Adapter could not be reached", e)
             try { tried?.close() } catch (ignored: IOException) { }
-            throw LinkProblem("${chosen.name} does not answer over Bluetooth. Is it in the car's plug, and is the car near?")
+            throw LinkProblem("${chosen.name} does not answer. Is the car near?")
         } finally {
             trying = null
         }

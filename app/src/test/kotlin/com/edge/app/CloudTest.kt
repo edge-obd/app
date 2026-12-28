@@ -103,7 +103,7 @@ class CloudTest {
             val folder = folders.getOrPut(key) { HashMap() }
             val name = path.removePrefix("/v1/trips").trim('/')
             return when (method) {
-                "PUT" -> if (headers["X-Terms"] != "1") CloudAnswer(403, ByteArray(0)) else Base64.getDecoder().decode(body).let {
+                "PUT" -> if (headers["X-Terms"] != CLOUD_TERMS) CloudAnswer(403, ByteArray(0)) else Base64.getDecoder().decode(body).let {
                     folder[name] = it
                     CloudAnswer(200, "{\"sha\":\"${if (damage) "x" else gitSum(it)}\"}".toByteArray())
                 }

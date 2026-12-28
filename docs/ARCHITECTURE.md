@@ -21,6 +21,24 @@ Two more repositories come later: **cars**, with known failures of each car, and
 
 A `CarProfile` in `Cars.kt` holds everything the core knows about one car: how to connect, what to read, how often. Its `allowed` set spells out every request that car can ever be sent. `Protocol.kt` refuses anything else before a byte leaves the phone. The rules behind the list: [SAFETY.md](SAFETY.md).
 
+`CarType.kt` finds the right profile from the car's identification number (`0902`) and drops the number: [how](SAFETY.md). If the car does not tell, the owner picks from the list.
+
+### What may be sent
+
+| Request | What it reads |
+|---|---|
+| Mode 01 | standard readings |
+| 02 | readings saved with a fault |
+| 03, 07, 0A | trouble codes |
+| 06 | the car's own test results |
+| `0902` | the identification number, the only Mode 09 request |
+| Mode 22 | a fixed set of Ford's own readings, on the Edge 2.0L of 2015 to 2018 |
+| to the adapter only | setup, `ATI`, its voltage |
+
+On no list: clearing (04), control (08), reset, writing, routines, programming.
+
+A busy adapter can drop the first characters: `0104` arrives as `04`, which clears codes. So `ProtocolTest.kt` checks every request for what can be left of it, and after a missed or damaged answer nothing goes out until the adapter has answered `ATI` and was set up again. `WireCar.kt` simulates such an adapter. A restart can still leave the end of a request, such as `81` from `0681`. `WireTest.kt` checks in every drive that none of these leftovers changes anything in the car.
+
 The list has to live in the last device that can still say no. On a dongle that means inside the dongle, not in the phone behind it.
 
 ## Adapter: the link
@@ -29,15 +47,27 @@ The core sees an adapter only as `SerialLink` in `Contract.kt`: write bytes, rea
 
 | Link | Where | State |
 |---|---|---|
-| USB, FTDI serial chip | `UsbLink.kt` | built. Not tried in the car straight from the phone |
-| Bluetooth, paired in Android first. No Bluetooth LE | `BluetoothLink.kt` | built, SIMULATED only |
+| USB, FTDI chip | `UsbLink.kt` | built, used on real drives |
+| Bluetooth, paired in Android first. No Bluetooth LE | `BluetoothLink.kt` | built, used on real drives since 2026-12-27. The cure for gauges that were blank for a while is SIMULATED only |
 | Simulated car | `Demo.kt`, `DemoDrive.kt` in the core | built, used by the demo |
 
 ## Core: reading and recording
 
 `Engine.kt` waits for the car, records and ends the trip.
 
-An adapter answers one question at a time, so asking for everything means getting everything late. That is why each reading has its own pace. On the Edge, boost, converter slip and the rail pressure target are asked more often while the engine works hard (`Effort.kt`). Temperatures wait. A value and its target are read right after each other, because even a second between them hides how well one follows the other.
+An adapter answers one question at a time, so asking for everything means getting everything late. That is why each reading has its own pace. With *Ask the car less* on, which it is from the start, three things set it, within at most 7.5 requests a second:
+
+- `LIGHT` in `Cars.kt`: which of Ford's own readings are left, and their usual interval.
+- `Need.kt`: what changes is asked for more often, what stands still less often, at the latest after four times its interval. A stirred up engine makes boost, slip and rail pressure quicker.
+- `Focus.kt`: when something happens, such as a misfire, boost or heat, the readings that explain it come more often for a while.
+
+A trouble code changes the order: `Fault.kt` says which readings explain it, and those come forward for as long as the code is there.
+
+A trip need not begin with a long search. Once two trips with the same car and adapter found the same, the next one starts with that (`recall` in `Protocol.kt`). It is tried once before it counts, and dropped as soon as something in it stays silent.
+
+SIMULATED, by playing back eight recorded drives with an early form of `Need.kt`: against fixed intervals the gauges were on average 16 % nearer to the recorded values over Bluetooth with 4 % fewer requests, and 18 % nearer over USB with 5 % more.
+
+A value and its target are read right after each other, because even a second between them hides how well one follows the other.
 
 `Study.kt` and `Places.kt` turn readings into a reason:
 
@@ -47,13 +77,13 @@ An adapter answers one question at a time, so asking for everything means gettin
 4. **Change**: more than on the car's own earlier drives.
 5. **Place and meaning**: cooling. Heat leaves the head more slowly: low coolant, weak pump, blocked passage.
 
-These are fixed rules. A learned model is planned. It needs many drives first, best with written-down repairs. No failure date comes out of either.
+These are fixed rules. A learned model looks at shared drives in the cloud, for the 2017 Ford Edge so far, and is still learning. It needs many more drives, best with written-down repairs. No failure date comes out of either.
 
 ## App: screens and service
 
 `RecordService.kt` records in the background. `Wakeups.kt` ends the rest of a parked car when the phone moves or gets power. The motion sensor is used for nothing else, and nothing of it is stored.
 
-`CarGuide.kt` holds what the app shows and says about each car: gauges, limits and where to look first. The screens are Jetpack Compose, and the gauges are drawn by our own code in `Gauge.kt`.
+`CarGuide.kt` holds what the app shows and says about each car: gauges, limits and where to look first. The screens are Jetpack Compose, and the gauges are drawn by our own code: `Gauge.kt`, `SharedDial.kt` for the three large ones and `EdgeDial.kt` for the small ones. `Wear.kt` compares the parts with the car's first trips. `Tour.kt` is the tour in the demo.
 
 ## One trip format everywhere
 
@@ -76,7 +106,7 @@ One place at a time, chosen in Settings:
 | your own GitHub repository | the four trip files. Nothing is sent unless GitHub says the repository is private | `GitHub.kt` |
 | your own server | the four trip files, over https | `Upload.kt` |
 
-Nothing is sent before a yes. The first screen asks about the EDGE-OBD cloud, and the switch stands on there. Videos go to none of them. What is taken out and what stays: [TERMS.md](TERMS.md). Where keys are kept: [SECURITY.md](SECURITY.md).
+No drive is sent before a yes. The first screen asks about the EDGE-OBD cloud, and the switch stands on there. Videos go to none of them. What is taken out and what stays: [TERMS.md](TERMS.md). Where keys are kept: [SECURITY.md](SECURITY.md).
 
 ## Server: drive after drive
 
@@ -121,4 +151,4 @@ Nobody has built any part of this on iOS yet.
 
 ## Getting it onto phones
 
-Today you build it yourself: [INSTALL.md](INSTALL.md). Planned: signed APK files under Releases on GitHub, later perhaps F-Droid.
+Signed APK files stand under [Releases](https://github.com/edge-obd/app/releases/latest) from 0.11.0 on. The app looks there about once a day and asks before it downloads. It takes only a file signed with the same key as itself. You can also [build it yourself](INSTALL.md#build-it-yourself). Later perhaps F-Droid.

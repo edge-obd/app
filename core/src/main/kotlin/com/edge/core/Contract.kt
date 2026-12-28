@@ -81,6 +81,8 @@ data class CodeState(
     val utcMillis: Long = 0,
     /** Why it did not work, in plain words. */
     val problem: String = "",
+    /** Read by itself: the saved readings and the test results were not asked for. */
+    val short: Boolean = false,
 )
 
 data class LiveState(
@@ -96,15 +98,34 @@ data class LiveState(
     val seconds: Double = 0.0,
     val tripId: String? = null,
     val codes: CodeState = CodeState(),
+    /** How full the car's own sensor says its battery is, in percent. Read once in a trip, while the car stands. */
+    val charge: Int? = null,
+    /** The profile in use, from [Phase.CONNECTING] on. With [EngineSettings.readType] it can change until the trip begins. */
+    val car: CarProfile? = null,
+    /** What the car said it is, such as "2019 Ford Escape 1.5L EcoBoost". Null when it did not tell, or was not asked. */
+    val foundName: String? = null,
+    /** The car was asked what it is, and it did not tell or is not in the table: ask the owner. */
+    val typeUnknown: Boolean = false,
 )
 
 data class EngineSettings(
     val fordReads: Boolean = true,
+    /** Asks the car less: only what the dials, the health page and the analysis use, and at most two rows a second. */
+    val light: Boolean = false,
     val runVolts: Double = 13.2,
     val voltStep: Double = 0.25,
     val engineOffMinutes: Double = 10.0,
     val minFreeBytes: Long = 50_000_000,
     val car: CarProfile = Cars.EDGE,
+    /** Asks the car what it is before each trip, and goes on with the profile found. */
+    val readType: Boolean = false,
+    /**
+     * Asks every two minutes whether the engine light is on and how many codes are stored, one short question. Only when that is
+     * news the codes are read by themselves, at the next stop, without the saved readings and test results.
+     */
+    /** Start with what the last trips learned about this car and adapter, instead of asking everything anew. */
+    val recall: Boolean = false,
+    val codesOnNews: Boolean = false,
 )
 
 /**

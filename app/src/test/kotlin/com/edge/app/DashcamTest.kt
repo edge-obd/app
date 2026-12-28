@@ -99,6 +99,14 @@ class DashcamTest {
         assertTrue(store.full())
     }
 
+    /** Seen on the car on 2026-12-24: a folder that is not there yet has no free room, so nothing was filmed. */
+    @Test fun aPhoneThatNeverFilmedIsNotFull() {
+        val folder = File(temp.newFolder(), "films")
+        assertFalse(folder.exists())
+        assertFalse(FilmStore(folder).full())
+        assertTrue(FilmStore(folder).begin().exists())
+    }
+
     @Test fun filmsOnlyAMovingCar() {
         val moving = Runner.Live(running = true, state = LiveState(Phase.RECORDING, tripId = TRIP), drive = DriveView(moving = true))
         assertEquals(Wish.FILM, wishOf(moving, 100, hot = false, full = false))

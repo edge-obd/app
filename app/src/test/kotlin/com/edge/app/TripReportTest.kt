@@ -3,6 +3,7 @@ package com.edge.app
 import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -47,6 +48,30 @@ class TripReportTest {
         assertTrue("lean only under load", report.finding("Fuel trim").parts!!.startsWith("high-pressure fuel pump"))
         assertEquals("nothing is wrong with it", null, report.finding("Battery").parts)
         assertEquals(6, report.charts.size)
+    }
+
+    /** Made up: from 20 °C, warm after 200 s. Cylinder 2 misfires 3 times cold and once warm, cylinder 1 starts to count anew and then once. */
+    @Test fun notesWhatMattersForATurboEngine() {
+        fun trip(guide: CarGuide) = reportOf(temp.newFile().apply {
+            writeText("Time (s),RPM,VSS (km/h),ECT (°C),MISSES_CYL1 (count),MISSES_CYL2 (count),MISSES_CYL3 (count),MISSES_CYL4 (count),FUEL_LEVEL (%),OCTADJ (ratio),KNOCK_CYL1 (count),AAT (°C),CHARGETEMP (°C)\r\n" +
+                (0..300).joinToString("") { t ->
+                    val first = if (t < 10) 2 else if (t < 100) 0 else 1
+                    val second = if (t < 50) 0 else if (t < 250) 3 else 4
+                    "$t,2000,80,${20 + t * .25},$first,$second,0,0,${if (t < 150) 40 else 90},-0.4,${if (t < 120) 0 else 5},10,25\r\n"
+                })
+        }, guide).notes
+        val notes = trip(Guides.EDGE)!!
+        assertEquals(true, notes.coldStart)
+        assertEquals(listOf(1, 4, 0, 0), notes.misfires)
+        assertEquals(listOf(1, 3, 0, 0), notes.misfiresCold)
+        assertEquals(40.0, notes.fuelFrom!!, 0.0)
+        assertEquals(90.0, notes.fuelTo!!, 0.0)
+        assertEquals(-.4, notes.octane!!, 0.0)
+        assertEquals(5, notes.knocks)
+        assertEquals(15.0, notes.chargeOver!!, .001)
+        assertNull("this car does not tell", notes.oilTop)
+        assertTrue("OCTADJ (ratio)" in notes.told && "EOT (°C)" !in notes.told)
+        assertNull("no such engine", trip(Guides.ANY))
     }
 
     @Test fun anEngineThatStaysColdPointsAtTheThermostat() {
@@ -205,13 +230,13 @@ class TroubleReportTest {
     }
 
     @Test fun overheatingAndALowBatteryAreNoticed() {
-        val bad = levels(ect = 108, tft = 107, volts = 12.0, seconds = 60)
+        val bad = levels(ect = 108, tft = 111, volts = 11.9, seconds = 60)
         assertEquals(Level.OVER, bad["Coolant"])
         assertEquals(Level.OVER, bad["Transmission"])
         assertEquals(Level.WATCH, bad["Battery"])
-        assertEquals(Level.WATCH, levels(ect = 88, tft = 98, volts = 14.0, seconds = 60)["Transmission"])
+        assertEquals(Level.WATCH, levels(ect = 88, tft = 105, volts = 14.0, seconds = 60)["Transmission"])
     }
 
     @Test fun oneOddReadingIsNoFinding() =
-        assertEquals(setOf(Level.NONE), levels(ect = 108, tft = 107, volts = 12.0, seconds = 2).values.toSet())
+        assertEquals(setOf(Level.NONE), levels(ect = 108, tft = 111, volts = 11.9, seconds = 2).values.toSet())
 }

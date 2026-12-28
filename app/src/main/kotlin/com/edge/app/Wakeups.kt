@@ -16,13 +16,13 @@ import androidx.core.content.ContextCompat
  * What ends the rest of a parked car: the phone moves away with the car, its charger gets power, or a cable is plugged in.
  * The motion sensor watches by itself while the phone sleeps, needs no permission and tells no place.
  */
-internal class Wakeups(private val context: Context, private val onWake: () -> Unit) {
+internal class Wakeups(private val context: Context, private val onWake: (power: Boolean) -> Unit) {
     private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val motion: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
     private var armed = false
 
     private val moved = object : TriggerEventListener() { // Android calls it once, then it has to be set again.
-        override fun onTrigger(event: TriggerEvent?) = wake("motion")
+        override fun onTrigger(event: TriggerEvent?) = wake(MOTION)
     }
     private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = wake(intent.action.orEmpty())
@@ -32,7 +32,7 @@ internal class Wakeups(private val context: Context, private val onWake: () -> U
         if (!armed) return
         Log.i("EdgeWakeups", "Looking for the car: $why")
         off()
-        onWake()
+        onWake(why != MOTION)
     }
 
     fun on() {
@@ -49,6 +49,8 @@ internal class Wakeups(private val context: Context, private val onWake: () -> U
         context.unregisterReceiver(power)
         motion?.let { sensors?.cancelTriggerSensor(moved, it) }
     }
+
+    private companion object { const val MOTION = "motion" }
 }
 
 /** After the phone has started, or the app was updated: watch for the car again without anybody touching the phone. */

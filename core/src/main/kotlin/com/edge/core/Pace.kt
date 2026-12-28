@@ -16,7 +16,8 @@ internal interface Pace {
 }
 
 /** On Android this clock halts while the phone sleeps deeply, so the app must hold a wake lock while recording. */
-internal class RealPace : Pace {
+/** [speed] is 1 with a car. Only the demo's clock runs faster, and all waiting is then that much shorter: see [SimulatedOpener]. */
+internal class RealPace(private val speed: Double = 1.0) : Pace {
     private val origin = System.nanoTime()
     private val stopSignal = CountDownLatch(1)
 
@@ -24,14 +25,14 @@ internal class RealPace : Pace {
 
     override fun stop() = stopSignal.countDown()
 
-    override fun now(): Double = (System.nanoTime() - origin) / 1e9
+    override fun now(): Double = (System.nanoTime() - origin) / 1e9 * speed
 
     override fun utcMillis(): Long = System.currentTimeMillis()
 
     override fun pause(seconds: Double) {
         if (seconds <= 0) return
         try {
-            stopSignal.await((seconds * 1e9).toLong(), TimeUnit.NANOSECONDS)
+            stopSignal.await((seconds / speed * 1e9).toLong(), TimeUnit.NANOSECONDS)
         } catch (e: InterruptedException) {
             stop()
         }

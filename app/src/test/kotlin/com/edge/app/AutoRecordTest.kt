@@ -96,10 +96,26 @@ class AutoRecordTest {
         assertTrue(awake())
 
         it.waits()
-        later(4) // A false alarm is over sooner.
+        later(4) // Power means the car was switched on. It may take a while until it is started.
+        it.waits()
+        assertTrue(awake() && !Runner.live.value.resting)
+        later(7)
         it.waits()
         until("rests again") { Runner.live.value.resting }
         assertFalse(awake())
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun theGaugesLightUpWhenTheCarDrivesAndThePhoneIsOnItsCharger() {
+        fun lit() = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()?.let { shadowOf(it).tag == "Edgetastic:gauges" } == true
+        val it = begin()
+        it.onState(LiveState(Phase.RECORDING))
+        assertFalse("on its battery the screen stays as it is", lit())
+        it.waits()
+        charger(true)
+        it.onState(LiveState(Phase.RECORDING))
+        assertTrue(lit())
+        charger(false)
     }
 
     @Test fun aTripIsNeverEndedByTheRest() {

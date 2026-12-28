@@ -139,12 +139,13 @@ class EngineTest {
         val car = Car(pace)
         val b = bench(car)
         pace.after(10.0) { car.awake = false }
-        pace.after(14.0) { assertTrue(b.recording && b.live.latest.isEmpty()) }
-        pace.after(15.0) { car.awake = true }
-        b.run(25.0)
+        pace.after(13.0) { assertTrue("a short gap keeps the last values", b.recording && "010C" in b.live.latest) }
+        pace.after(19.0) { assertTrue("silence does not", b.recording && b.live.latest.isEmpty()) }
+        pace.after(19.2) { car.awake = true }
+        b.run(32.0)
         val rows = b.rows()
         val blank = rows.filter { it["RPM"] == "" }
-        assertTrue(blank.size in 3..7)
+        assertTrue("${blank.size}", blank.size in 6..12) // The recording never claims a value it did not get.
         assertTrue(blank.all { row -> row.filterKeys { it != "Time (s)" && it != "FRESHMASK (bits)" }.values.all { it == "" } && row["FRESHMASK (bits)"] == "0" })
         assertEquals("900.0", rows.last()["RPM"])
         assertOnlyAllowed(car)

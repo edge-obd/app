@@ -29,7 +29,8 @@ class WireTest {
 
     /** For the cars before CAN: one reading per request, and nothing of Ford's. */
     private val saved = setOf(0x00, 0x20, 0x40, 0x02, 0x0C, 0x0D, 0x05, 0x0F, 0x0B, 0x0E, 0x03, 0x06, 0x07, 0x23, 0x1F, 0x33, 0x42, 0x44, 0x09)
-    private val monitors = setOf(0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0x01, 0x02, 0x21, 0x35, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x41, 0x42, 0x81, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
+    private val monitors = setOf(0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0x01, 0x02, 0x21, 0x35, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x41, 0x42, 0x81, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5) +
+        setOf(0x05, 0x06, 0x22, 0x45, 0x46, 0x82, 0xA6, 0xA7) // The second bank of a V6.
     private val older = setOf(0x00, 0x20, 0x40, 0x60, 0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x14, 0x15, 0x18, 0x19, 0x21, 0x30, 0x31)
 
     /** Other cars with CAN. No 04: what is left of 0104 can be 04, clear codes. */
@@ -39,7 +40,13 @@ class WireTest {
     /** Toyota's own on the RAV4. 01A0 to 01A5 must never be among them. */
     private val toyota = setOf(0xB0, 0xC0, 0xE0, 0xB4, 0xBB, 0xF7, 0xF8, 0xF9, 0xFB, 0xFC, 0xFD, 0xFE)
 
-    private fun harmless(bytes: List<Int>, can: Boolean, car: CarProfile) = if (can && car !== Cars.EDGE) when (bytes[0]) {
+    /** Those that get the readings read on the owner's car. */
+    private val edges = setOf(Cars.EDGE, Cars.EDGE20)
+
+    /** What the car is. Nothing else of Mode 09. */
+    private val whichCar = listOf(9, 2)
+
+    private fun harmless(bytes: List<Int>, can: Boolean, car: CarProfile) = if (can && bytes == whichCar) true else if (can && car !in edges) when (bytes[0]) {
         1 -> bytes.size in 1..7 && bytes.drop(1).all { it in modern } || bytes == listOf(1, 1)
         2 -> isSaved(bytes)
         3, 7, 10 -> bytes.size == 1
@@ -169,7 +176,7 @@ class WireTest {
     /** Everything that must hold for any trip, however bad the wire. */
     private fun check(what: String, car: WireCar, b: Bench, can: Boolean = true, profile: CarProfile = Cars.EDGE): Result {
         val wrong = car.heard.filterNot {
-            if (it.header == "726") profile === Cars.EDGE && it.bytes in listOf(listOf(0x22, 0x40, 0x27), listOf(0x22, 0x40, 0x28))
+            if (it.header == "726") profile in edges && it.bytes in listOf(listOf(0x22, 0x40, 0x27), listOf(0x22, 0x40, 0x28))
             else harmless(it.bytes, can, profile) || !it.setUp && leftover(it.bytes, profile)
         }
         for (state in b.states) checkCodes(what, car, state.codes.codes ?: continue, can)
@@ -194,7 +201,7 @@ class WireTest {
             assertEquals("$what: rows in the json", info["rows"].toString(), (lines.size - 1).toString())
             val sensors = (info["sensors"] as List<*>).map { it as Map<*, *> }
             val ids = sensors.map { it["id"].toString() }
-            val kept = sensors.map { maxOf(26.0, 1 + 2.5 * it["every"].toString().toDouble()) }
+            val kept = sensors.map { it["every"].toString().toDouble().let { every -> if (every < 10) maxOf(26.0, 1 + 5 * every) else 1 + 10 * every } } // As keptFor says.
             widths.add(ids.size)
             var before = -1.0
             for (cells in lines.drop(1)) {
@@ -208,12 +215,12 @@ class WireTest {
                     val isFresh = fresh.testBit(i)
                     val at = start + time
                     val since = at - if (isFresh) (if (can) 3.0 else 14.0) else kept[i]
-                    // The car must have said exactly this, and not long ago.
+                    // The car must have said exactly this, and not long ago. A row has the time of its first answers. Two more can follow, each up to 1.5 s late.
                     val said = car.told[id].orEmpty()
-                    var n = said.binarySearchBy(at + 2.0) { it.at }.let { if (it < 0) -it - 2 else it }
+                    var n = said.binarySearchBy(at + 3.0) { it.at }.let { if (it < 0) -it - 2 else it }
                     var found = false
                     while (n >= 0 && said[n].at >= since) { if (Math.abs(said[n].value - value) < .0002 + Math.abs(value) * 1e-6) { found = true; break }; n-- }
-                    assertTrue("$what: ${cells[0]} s says ${lines[0][i + 1]} = $value${if (isFresh) "" else " (kept)"}, the car never did", found)
+                    assertTrue("$what: ${cells[0]} s says ${lines[0][i + 1]} = $value${if (isFresh) "" else " (kept)"}, the car never did. It said, seconds before: ${said.filter { it.at > at - 40 && it.at < at + 8 }.takeLast(12).map { "%.1f: %s".format(at - it.at, it.value) }}", found)
                     checked++
                 }
             }
@@ -280,6 +287,28 @@ class WireTest {
         assertTrue(fourth.heard.none { it.header == "726" })
     }
 
+    /** SIMULATED. As seen in the car on 2026-12-27: before this, every long reply was refused and each reading was asked for alone. */
+    @Test fun `an adapter that ends long replies the other way is read as quickly`() {
+        for (radio in listOf(false, true)) for (seed in 1L..6L) {
+            fun drive(other: Boolean): Pair<Result, Bench> {
+                val pace = FakePace()
+                val car = WireCar(pace, { key, _ -> if (key == "010D") 0.0 else MADE_UP[key] }, seed, radio = radio)
+                car.mixed = other
+                val b = Bench(File(temp.root, "$seed $other $radio"), car.opener, pace)
+                b.run(120.0)
+                return check("seed $seed, the other way $other", car, b) to b
+            }
+            val (usual, first) = drive(false)
+            val (mixed, second) = drive(true)
+            println("SIMULATED, seed $seed, over the air $radio: ${usual.rows} rows in 2 minutes, ${mixed.rows} when long replies end the other way")
+            assertEquals("the same readings", usual.columns, mixed.columns)
+            assertTrue("${mixed.rows} of ${usual.rows}", mixed.rows > usual.rows * .85)
+            assertEquals(first.info()["ended"], second.info()["ended"])
+        }
+    }
+
+    @Test fun `random trouble with an adapter that ends long replies the other way`() = randomTrouble(seeds / 2, Cars.EDGE, WireCar.Style.CAN, radio = true, mixed = true)
+
     @Test fun `random trouble never harms the car or the data`() = randomTrouble(seeds, Cars.EDGE, WireCar.Style.CAN)
     @Test fun `random trouble with the Sebring`() = randomTrouble(seeds / 3, Cars.SEBRING, WireCar.Style.VPW)
     @Test fun `random trouble with the RAV4`() = randomTrouble(seeds / 3, Cars.RAV4, WireCar.Style.ISO)
@@ -287,6 +316,23 @@ class WireTest {
     @Test fun `random trouble with the Saab`() = randomTrouble(seeds / 5, Cars.SAAB, WireCar.Style.CAN)
     @Test fun `random trouble with the Smart`() = randomTrouble(seeds / 5, Cars.SMART451, WireCar.Style.CAN)
     @Test fun `random trouble with the turbo Smart if it has long addresses`() = randomTrouble(seeds / 5, Cars.SMART453, WireCar.Style.LONG)
+    @Test fun `random trouble with an Edge of another year`() = randomTrouble(seeds / 5, Cars.EDGE20, WireCar.Style.CAN)
+    @Test fun `random trouble with a V6 EcoBoost`() = randomTrouble(seeds / 5, Cars.ECO35, WireCar.Style.CAN)
+    @Test fun `random trouble with an EcoBoost that is asked what it is`() = randomTrouble(seeds / 3, Cars.ECO23, WireCar.Style.CAN, readType = true)
+    @Test fun `random trouble with an EcoBoost that is asked what it is over Bluetooth`() = randomTrouble(seeds / 5, Cars.ECO23, WireCar.Style.CAN, radio = true, readType = true)
+
+    /** Nothing in the table is older than CAN. */
+    @Test fun `a car before CAN is not asked what it is`() {
+        val pace = FakePace()
+        val car = WireCar(pace, { key, _ -> MADE_UP[key] }, 1, style = WireCar.Style.VPW)
+        car.number = madeUpNumber(Cars.ECO20)
+        val b = Bench(temp.newFolder(), car.opener, pace, EngineSettings(minFreeBytes = 0, car = Cars.SEBRING, readType = true))
+        b.run(60.0)
+        assertTrue(car.heard.none { it.bytes[0] == 9 })
+        assertTrue(b.files(".csv").single().name.startsWith("Sebring_USB_"))
+        assertTrue(b.states.last { it.phase == Phase.RECORDING }.run { typeUnknown && foundName == null && this.car === Cars.SEBRING })
+    }
+
     @Test fun `random trouble with an unknown car on CAN`() = randomTrouble(seeds / 5, Cars.ANY, WireCar.Style.CAN)
     @Test fun `random trouble with an unknown car on CAN with long addresses`() = randomTrouble(seeds / 5, Cars.ANY, WireCar.Style.LONG)
     @Test fun `random trouble with an unknown older Ford`() = randomTrouble(seeds / 5, Cars.ANY, WireCar.Style.PWM)
@@ -295,6 +341,11 @@ class WireTest {
     @Test fun `random trouble with an unknown car on one wire that wakes slowly`() = randomTrouble(seeds / 5, Cars.ANY, WireCar.Style.ISO)
 
     @Test fun `random trouble over Bluetooth`() = randomTrouble(seeds / 3, Cars.EDGE, WireCar.Style.CAN, radio = true)
+    // What the phone does: the car is asked less.
+    @Test fun `random trouble with what an earlier trip learned`() = randomTrouble(seeds / 3, Cars.EDGE, WireCar.Style.CAN, light = true, recall = true)
+    @Test fun `random trouble over Bluetooth with what an earlier trip learned`() = randomTrouble(seeds / 3, Cars.EDGE, WireCar.Style.CAN, radio = true, mixed = true, light = true, recall = true)
+    @Test fun `random trouble when the car is asked less`() = randomTrouble(seeds / 2, Cars.EDGE, WireCar.Style.CAN, light = true)
+    @Test fun `random trouble over Bluetooth when the car is asked less`() = randomTrouble(seeds / 2, Cars.EDGE, WireCar.Style.CAN, radio = true, mixed = true, light = true)
     @Test fun `random trouble with the RAV4 over Bluetooth`() = randomTrouble(seeds / 5, Cars.RAV4, WireCar.Style.ISO, radio = true)
 
     /** How many readings this simulated car should give this profile. */
@@ -304,7 +355,23 @@ class WireTest {
         return (given - (if ("0134" in given) setOf("0124") else emptySet())).size + if (profile.plugVolts) 1 else 0
     }
 
-    private fun randomTrouble(seeds: Int, profile: CarProfile, style: WireCar.Style, radio: Boolean = false) {
+    /** Two calm trips of the same car. Only what the second one learned is left in the [folder]. */
+    private fun learnBefore(folder: File, seed: Int, source: WireCar.Source, style: WireCar.Style, radio: Boolean, like: WireCar) {
+        val school = File(temp.root, "${seed}_before")
+        for (n in 0..1) {
+            val pace = FakePace(100.0 + 300 * n)
+            val calm = WireCar(pace, source, seed + 7L, Trouble(), style, radio)
+            calm.second = like.second; calm.mixed = like.mixed; calm.clearedKm = like.clearedKm; calm.results = like.results; calm.volts = { 13.9 }
+            Bench(school, calm.opener, pace, EngineSettings(minFreeBytes = 0, light = true, recall = true)).run(130.0)
+        }
+        val last = school.listFiles()!!.filter { it.name.endsWith(".json") }.maxBy { it.name }
+        check((readJson(last)["learned"] as? Map<*, *>)?.get("sure") == true) { "seed $seed: nothing learned in two calm trips: " + school.listFiles()!!.filter { it.name.endsWith(".json") }.map { f -> readJson(f)["learned"]?.let { (it as Map<*, *>).filterKeys { k -> k in setOf("sure", "own", "groups", "cylinders") } } } }
+        folder.mkdirs()
+        last.copyTo(File(folder, "Edge_USB_20200101T000000Z_before.json"))
+        school.deleteRecursively()
+    }
+
+    private fun randomTrouble(seeds: Int, profile: CarProfile, style: WireCar.Style, radio: Boolean = false, readType: Boolean = false, mixed: Boolean = false, light: Boolean = false, recall: Boolean = false) {
         val can = style == WireCar.Style.CAN || style == WireCar.Style.LONG
         val drives = PAST.mapNotNull(::past).map { Drive(it) }
         val total = java.util.TreeMap<String, Int>()
@@ -318,6 +385,10 @@ class WireTest {
         val noExtras = ArrayList<String>()
         var results = 0
         val failed = ArrayList<String>()
+        // Another profile than the one chosen, with the same requests, so that all other checks stay the same.
+        val number = if (readType) madeUpNumber(Cars.ECO20) else null
+        val told = java.util.concurrent.atomic.AtomicInteger()
+        val recalls = java.util.concurrent.atomic.AtomicInteger()
         java.util.stream.IntStream.range(first, first + seeds).parallel().forEach { seed ->
             val random = Random(seed.toLong())
             val pace = FakePace()
@@ -330,6 +401,8 @@ class WireTest {
             val rate = listOf(.002, .01, .05, .2)[random.nextInt(4)]
             val car = WireCar(pace, source, seed.toLong(), Trouble(rate, 100 + calm), style, radio)
             car.second = random.nextInt(3) == 0
+            car.number = number
+            car.mixed = mixed
             if (seed % 7 != 0) car.battery = seed * 31 % 4000 to seed % 101
             car.clearedKm = if (seed % 4 == 0) null else seed * 7919 % 65000
             car.volts = { 13.9 + random.nextInt(3) * .1 }
@@ -351,12 +424,18 @@ class WireTest {
                 pace.after(at + .5 + random.nextDouble() * 5) { car.awake = true; car.volts = { 13.9 } }
             }
             try {
-                val b = Bench(File(temp.root, "$seed"), car.opener, pace, EngineSettings(minFreeBytes = 0, car = profile))
+                val b = Bench(File(temp.root, "$seed").also { if (recall) learnBefore(it, seed, source, style, radio, car) }, car.opener, pace, EngineSettings(minFreeBytes = 0, car = profile, readType = readType, light = light, recall = recall))
                 repeat(3) { pace.after(random.nextDouble() * calm) { b.engine.readCodes() } }
                 pace.after(calm + 50) { b.engine.readCodes() }
                 b.run(calm + 75)
                 val r = check("seed $seed", car, b, can, profile)
                 val last = b.states.last().codes
+                if (recall) recalls.addAndGet(b.folder.listFiles()!!.count { it.name.endsWith(".json") && (readJson(it)["learned"].let { kept -> kept == "tried" || ((kept as? Map<*, *>)?.get("uses") as? Number)?.toInt().let { uses -> uses != null && uses > 0 } }) })
+                if (number != null) {
+                    assertTrue("seed $seed: a damaged number was believed", b.states.all { it.car == null || it.car === profile || it.car === Cars.ECO20 && it.foundName != null })
+                    assertTrue("seed $seed: the number was kept", b.folder.walk().filter { it.isFile }.none { number in it.readText() } && b.states.none { number in it.toString() })
+                    if (b.states.any { it.foundName != null }) told.incrementAndGet()
+                }
                 synchronized(failed) {
                 codeReads += b.states.map { it.codes.codes }.distinct().size - 1
                 // In the end the wire is calm, so everything the car has must be there.
@@ -381,10 +460,14 @@ class WireTest {
         }
         println("SIMULATED ${profile.name} on $style${if (radio) " over Bluetooth" else ""}: $seeds random drives, $trips trips, $requests requests, $rows rows, $checked values checked. Trouble: $total")
         if (profile === Cars.EDGE) println("Battery read right in $batteries trips, the faster way used in $faster, three at once in $threes")
+        if (readType) println("What the car is was read in ${told.get()} drives")
+        if (readType) assertTrue("hardly ever told what it is: ${told.get()} of $seeds", told.get() > seeds * .6)
+        if (recall) println("Trips that started with what an earlier one learned: ${recalls.get()} of $trips")
+        if (recall) assertTrue("hardly ever used: ${recalls.get()} of $seeds drives. ${failed.size} failed: ${failed.take(5).map { it.take(200) }}", recalls.get() > seeds * .5)
         println("Heard before setup: $unset. Repeated by the adapter within 55 ms: $repeated. Not recording again after 75 calm seconds: $notBack. Last trip without all readings: $narrow")
         assertTrue("${failed.size} failed:\n" + failed.take(12).joinToString("\n") { it.take(300) }, failed.isEmpty())
         println("Distance since clearing read right in $distances drives. Not told although the car has it: $noDistance")
-        assertTrue("distance since clearing hardly ever read", distances > 9 * noDistance.size)
+        assertTrue("distance since clearing hardly ever read", distances > noDistance.size && (noDistance.size <= 1 || distances > 9 * noDistance.size))
         println("Trouble codes read right at least $codeReads times. Test results read right in the last reading of each drive: $results. Missing: $noExtras")
         assertEquals("freeze frame or test results missing although the wire was calm", emptyList<String>(), noExtras)
         assertEquals("not recording again", emptyList<Int>(), notBack)

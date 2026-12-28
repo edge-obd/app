@@ -2,7 +2,25 @@
 
 This project makes no hardware. Edgetastic is a free app for adapters you can already buy.
 
-## Now: your phone and a USB adapter
+## What to buy today
+
+| | Adapter | State |
+|---|---|---|
+| **Bluetooth**, also for a phone that stays in the car | Vgate vLinker FD | used on real drives since 2026-12-27, [more below](#over-bluetooth) |
+| | [OBDLink MX+](https://www.obdlink.com/products/obdlink-mxp/), $139.95 at the maker | not tried by us yet |
+| **USB**, the phone does not charge | [OBDLink SX](https://www.obdlink.com/products/obdlink-sx/), $49.95 at the maker | used on real drives, but out of stock there on 2026-12-24 |
+
+Do not buy a no-name "ELM327" adapter.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Bluetooth Classic | the older kind of Bluetooth. The app cannot use the newer one, Bluetooth LE. Look for it in the adapter's description |
+| FTDI | the kind of USB chip the app can talk to |
+| OTG adapter | a small plug that lets a phone use USB devices, from USB-A to the phone's USB-C. A plain charging adapter will not do |
+
+## Over USB
 
 ```
  car plug ── USB OBD2 adapter ── OTG adapter ── Android phone
@@ -10,25 +28,34 @@ This project makes no hardware. Edgetastic is a free app for adapters you can al
 
 | Part | What | Tried |
 |---|---|---|
-| Adapter | **OBDLink SX** (ScanTool.net), chip STN1130, FTDI serial chip `0403:6015` | on a 2017 Ford Edge, with a laptop between adapter and phone. **Not yet plugged straight into a phone in the car** |
-| Phone | Android 8 or newer with USB host. Samsung Galaxy A12 | the app runs on it |
-| OTG adapter | USB-A socket to the phone's USB-C. A plain charging adapter will not do | not yet |
+| Adapter | **OBDLink SX** (ScanTool.net), chip STN1130, FTDI chip `0403:6015` | on real drives of a 2017 Ford Edge, plugged straight into the phone |
+| Phone | Android 8 or newer that can use USB devices. Samsung Galaxy A12 | the app runs on it |
+| OTG adapter | any that is not only for charging | with a USB-C one |
 
-The adapter takes its power from the car. The phone does not feed the car and the adapter does not charge the phone.
+The adapter takes its power from the car. The phone does not feed the car.
 
-**Price and stock, looked up on 2026-12-24:** the [maker's page for the SX](https://www.obdlink.com/products/obdlink-sx/) says $49.95 and out of stock. Other shops ask other prices. The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the maker's adapter for Fords. It adds the second Ford bus, which Edgetastic does not use.
+The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the maker's adapter for Fords. It should work and is not tried. It adds the second Ford network, which Edgetastic does not use.
 
-### Other adapters
+## Over Bluetooth
 
-Over USB the app looks for an FTDI serial chip and then asks the adapter who it is.
+```
+ car plug ── Bluetooth adapter ── (Bluetooth Classic) ── Android phone
+```
 
-| Adapter | State |
-|---|---|
-| OBDLink EX | should work, not tried |
-| Bluetooth adapters with an STN chip, such as OBDLink MX+ | built in, SIMULATED only. Bluetooth LE is not supported |
-| Cheap ELM327 clones | not advised. Many lose characters or claim a version they are not. The app checks every answer and stops when one does not add up, but a good adapter is the better protection |
+| Part | What | Tried |
+|---|---|---|
+| Adapter | **Vgate vLinker FD** | on real drives of a 2017 Ford Edge since 2026-12-27 |
+| Phone | Android 8 or newer. Samsung Galaxy A12 | on the same drives |
 
-Tried one? [Open an issue](https://github.com/edge-obd/app/issues): name, chip, car, what worked. Leave out serial numbers.
+**It works.** The connection held. On the first drives some slower gauges were blank for a while, such as the transmission temperature. Version 0.11.0 is meant to cure that. No drive has confirmed it yet.
+
+Pair the adapter in the phone's settings first, then choose it in the app under Settings, *Adapter*. If the phone shows two names, take the one with *Android*, not the one with *iOS*. The name must contain OBD, LINKER, ELM, VEEPEAK, VGATE or VLINK, or the app does not list it. A USB cable that is plugged in goes first.
+
+## Why no cheap clones
+
+Many lose characters or claim a version they are not. The app checks every answer and stops when one does not add up, but a good adapter is the better protection.
+
+Tried another one? [Tell us](https://github.com/edge-obd/app/issues/new?template=how-it-reads.yml). Leave out serial numbers.
 
 ## Later, perhaps: a dongle that records alone
 

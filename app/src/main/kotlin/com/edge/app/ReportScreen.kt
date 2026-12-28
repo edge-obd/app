@@ -3,8 +3,10 @@ package com.edge.app
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,15 +48,16 @@ private class Loaded(val report: TripReport, val graphs: List<Graph>, val sample
 
 /** One trip: what stood out, the video, the drive over time, and each part of the car. [here]: this page is the one in view, so Back belongs to it. */
 @Composable
-fun ReportScreen(title: String, trip: Trip, here: Boolean = true, close: () -> Unit) {
+fun ReportScreen(title: String, trip: Trip, here: Boolean = true, demo: Boolean = false, cloudName: String? = trip.cloud?.name, close: () -> Unit) {
     BackHandler(here, close)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { FilmStore.of(context) }
     var result by remember(trip.id) { mutableStateOf<Result<Loaded>?>(null) }
     var films by remember(trip.id) { mutableStateOf<List<Film>>(emptyList()) }
-    LaunchedEffect(trip.id) {
-        result = withContext(Dispatchers.IO) { read(trip, context, store) }
+    var stage by remember(trip.id) { mutableStateOf(Stage.CHECKS) }
+    LaunchedEffect(trip.id, Units.fahrenheit, Units.miles) {
+        result = withContext(Dispatchers.IO) { read(trip, context, store) { stage = it } }
         films = result?.getOrNull()?.films.orEmpty()
     }
     val look = remember(trip.id) { Look() }
@@ -73,10 +78,12 @@ fun ReportScreen(title: String, trip: Trip, here: Boolean = true, close: () -> U
         }
         val known = result
         when {
-            known == null -> Page { Card { Heading(Signs.CHART, "Reading the trip", "This takes a moment the first time.") } }
+            known == null -> Page { StepsCard(Guides.of(trip.car), stage) }
             known.isFailure -> Page { Card { Heading(Signs.WARNING, "This trip cannot be read", known.exceptionOrNull()?.message.orEmpty(), Ink.watch) } }
             else -> known.getOrThrow().let { data ->
-                ReportView(data.report, data.graphs, data.samples, data.moments, films, look, { look.playing = false; ai = true }, { look.playing = false; sharing = it }, sound.takeIf { engine != null }, { sound = it; settings.engineSound = it }) { film ->
+                val said = if (demo) remember { demoFeedback().trips.first { it.say == Say.LOOK } } else Analysis.now?.trips?.find { it.trip == cloudName }
+                val analysis: (@Composable () -> Unit)? = if (!Analysis.covers(trip.car)) null else ({ AnalysisOfTrip(said, Analysis.isOn(settings), cloudName != null && trip.cloud?.state != InCloud.WAITING, look::go) })
+                ReportView(data.report, data.graphs, data.samples, data.moments, films, look, { look.playing = false; ai = true }, { look.playing = false; sharing = it }, sound.takeIf { engine != null }, { sound = it; settings.engineSound = it }, analysis) { film ->
                     scope.launch {
                         withContext(Dispatchers.IO) { store.keep(film, if (film.kept == Kept.OWNER) Kept.NO else Kept.OWNER) }
                         films = withContext(Dispatchers.IO) { store.of(trip.id) }
@@ -88,11 +95,52 @@ fun ReportScreen(title: String, trip: Trip, here: Boolean = true, close: () -> U
     if (ai) AiScreen(here) { ai = false } // Over the trip, which stays below as it is.
 }
 
-private fun read(trip: Trip, context: Context, store: FilmStore): Result<Loaded> = try {
+/** What is done to a trip when it is opened, in this order. */
+internal enum class Stage { CHECKS, CODES, GRAPHS, MOMENTS, SOUND }
+
+private class Step(val stage: Stage, val title: String, val note: String)
+
+/** Only what is really looked at for this car. The checks of the first stage are made together, in one go through the trip. */
+private fun stepsOf(guide: CarGuide) = listOfNotNull(
+    Step(Stage.CHECKS, "Engine heat", "Warm-up time, hottest point, time over the limit"),
+    Step(Stage.CHECKS, "Transmission", if (guide.gearbox != null) "Heat, and which gears were used" else "Heat, converter slip").takeIf { guide.ownReadings || guide.gearbox != null },
+    Step(Stage.CHECKS, "Fuel", if (guide.ownReadings) "Trim at idle and at speed, air leaks, rail pressure against its target" else "Trim at idle and at speed, signs of an air leak"),
+    Step(Stage.CHECKS, "Boost", "Highest boost and how fast it builds").takeIf { guide.turbo },
+    Step(Stage.CHECKS, "Battery", "Voltage before the start and while charging"),
+    Step(Stage.CODES, "Trouble codes", "Codes and the car's own test results"),
+    Step(Stage.GRAPHS, "Graphs", "Every reading over the whole trip"),
+    Step(Stage.MOMENTS, "Moments", "Starts, hard pulls, hard stops and what changed together"),
+    Step(Stage.SOUND, "Video and sound", "Clips of this trip, and the engine sound from its rpm"),
+)
+
+/** What is being looked at right now. A step is ticked off when it is done, not by a clock. */
+@Composable
+internal fun StepsCard(guide: CarGuide, now: Stage) = Card {
+    Heading(Signs.CHART, "Analyzing this trip", "Takes longest the first time.")
+    for (step in stepsOf(guide)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp), Alignment.Center) {
+            if (step.stage < now) Icon(Signs.CHECK, "Done", Modifier.size(22.dp), tint = Ink.good)
+            else if (step.stage == now) Disk("Now", 22.dp)
+            else Box(Modifier.size(8.dp).background(Ink.grey.copy(alpha = .4f), CircleShape))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(step.title, color = if (step.stage > now) Ink.dim else Ink.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+            Dim(step.note)
+        }
+    }
+}
+
+private fun read(trip: Trip, context: Context, store: FilmStore, at: (Stage) -> Unit): Result<Loaded> = try {
     val report = reportOf(trip.csv)
+    at(Stage.CODES)
     val codes = codesOf(trip.info)?.let { CodeBook(context).let { book -> listOfNotNull(codeFinding(it, trip.car, book), testFinding(it, trip.car, book)) } }.orEmpty()
     val graphs = Graphs.ofTrip(Guides.of(trip.car))
-    Result.success(Loaded(report.with(codes), graphs, samplesOf(trip.csv, trip.car, graphs), momentsOf(trip.csv, report.hardStops), store.of(trip.id), EngineLog.of(trip.csv)))
+    at(Stage.GRAPHS)
+    val samples = samplesOf(trip.csv, trip.car, graphs)
+    at(Stage.MOMENTS)
+    val moments = momentsOf(trip.csv, report.hardStops)
+    at(Stage.SOUND)
+    Result.success(Loaded(report.with(codes), graphs, samples, moments, store.of(trip.id), EngineLog.of(trip.csv)))
 } catch (e: IOException) {
     Result.failure(e)
 }
@@ -104,17 +152,19 @@ private const val FEW = 6
 @Composable
 fun ReportView(
     report: TripReport, graphs: List<Graph>, samples: List<History.Sample>, moments: List<Moment> = emptyList(), films: List<Film> = emptyList(),
-    look: Look = remember { Look() }, analyze: () -> Unit = {}, share: (Film) -> Unit = {}, sound: Boolean? = null, setSound: (Boolean) -> Unit = {}, keep: (Film) -> Unit = {},
+    look: Look = remember { Look() }, analyze: () -> Unit = {}, share: (Film) -> Unit = {}, sound: Boolean? = null, setSound: (Boolean) -> Unit = {},
+    analysis: (@Composable () -> Unit)? = null, keep: (Film) -> Unit = {},
 ) = Page {
     val parts = report.findings.filter { it.title != "Trip" }
+    analysis?.invoke()
     Overview(report, parts)
     if (films.isNotEmpty()) FilmCard(films, look, share, sound, setSound, keep)
     if (moments.isNotEmpty()) MomentsCard(moments, films, look)
     if (samples.size > 1) TripGraphs(graphs, samples, films, moments, look)
-    AiCard(analyze)
+    if (analysis == null) AiCard(analyze) // Cars the model has not learned yet.
     Section("The car")
     for (finding in parts.sortedByDescending { it.level }) FindingCard(finding)
-    Dim("Limits are provisional, not proven for this car. Parts are hints where to look first, not a verdict." + if (parts.any { "*" in it.title }) " * Ford-only, not verified." else "")
+    Dim("Limits are provisional. Parts are hints where to look first, not a verdict." + if (parts.any { "*" in it.title }) " * Ford-only, not verified." else "")
 }
 
 /** The same graphs as on the Readings page, over the part of the trip that lies in the window. */
@@ -163,10 +213,10 @@ private fun Overview(report: TripReport, parts: List<Finding>) {
         for (one in asks) Line(one.title, "", colourOf(one.level), signOf(one.title))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Number(showTime(report.seconds), "recorded")
-            Number(show(report.km, 1), "km")
-            Number(show(report.topSpeed), "km/h at most")
+            Number(show(Units.value("km", report.km), 1), Units.name("km"))
+            Number(show(Units.value("km/h", report.topSpeed)), Units.name("km/h") + " at most")
         }
-        val more = report.findings.firstOrNull { it.title == "Trip" }?.text.orEmpty().substringAfter("km/h", "").trimStart('.', ' ')
+        val more = report.findings.firstOrNull { it.title == "Trip" }?.text.orEmpty().substringAfter(Units.name("km/h"), "").trimStart('.', ' ')
         if (more.isNotEmpty()) Dim(more)
     }
 }

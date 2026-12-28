@@ -26,7 +26,7 @@ class ProtocolTest {
         car.seen.clear()
         val others = listOf(
             "04", "14FFFFFF", "2EDD0100", "31010203", "3101", "2F033E03", "10 03", "1101", "2701", "22F190", "ATMA",
-            "ATPP0CSV68", "", "0", "01", "010c", "010C ", "010C\r04", "0C", "AT", "ati", "041", "4", "05", "08", "09", "0902", "ATZ", "ATSP0", "ATSH7DF", "STPX D:04,R:1", "STPX H:726,D:224027,R:1", "STPX D:2E4028FF,R:1", "ATSH000726", "2240271", "224029", "STP53",
+            "ATPP0CSV68", "", "0", "01", "010c", "010C ", "010C\r04", "0C", "AT", "ati", "041", "4", "05", "08", "09", "0900", "09021", "0904", "0906", "090A", "ATZ", "ATSP0", "ATSH7DF", "STPX D:04,R:1", "STPX H:726,D:224027,R:1", "STPX D:2E4028FF,R:1", "ATSH000726", "2240271", "224029", "STP53",
             "06", "0604", "0606", "0610", "0611", "0614", "02", "0202", "020400", "020800", "021000", "021100", "022E00", "022F00", "020C01",
         )
         for (cmd in others) assertThrows(cmd, IllegalArgumentException::class.java) { adapter.exchange(cmd) }
@@ -37,7 +37,7 @@ class ProtocolTest {
         val adapterOnly = setOf("ATI", "ATRV", "ATAT1", "STI", "ATSH726", "STCAFCP726,72E", "STCCFCP", "STCAFCP7E0,7E8") + SETUP
         val long = FORD.keys.map { "STPX D:$it,R:1" } + listOf("224027", "224028", "STPX D:224027,R:1", "STPX D:224028,R:1") + PACKS
         for (cmd in ALLOWED) {
-            assertTrue(cmd, cmd in adapterOnly || cmd in long || cmd in FORD || (cmd.length == 7 && cmd.endsWith("1") && cmd.dropLast(1) in FORD) || cmd in setOf("03", "07", "0A") || Regex("02[0-9A-F]{2}00|06[0-9A-F]{2}").matches(cmd) || Regex("01([0-9A-F]{2}){1,6}[1-4]?").matches(cmd))
+            assertTrue(cmd, cmd in adapterOnly || cmd in long || cmd in FORD || (cmd.length == 7 && cmd.endsWith("1") && cmd.dropLast(1) in FORD) || cmd in setOf("03", "07", "0A", "0902") || Regex("02[0-9A-F]{2}00|06[0-9A-F]{2}").matches(cmd) || Regex("01([0-9A-F]{2}){1,6}[1-4]?").matches(cmd))
         }
     }
 
@@ -72,7 +72,7 @@ class ProtocolTest {
         assertEquals("three codes at once", emptySet<String>(), harmful("22" + PACK.joinToString("") { it.drop(2) }))
         // 27 and 28 without anything behind them: security access and communication control, which every computer refuses then.
         for (key in BATTERY.keys) assertTrue(key, harmful(key).all { it == "27" || it == "28" })
-        for (car in Cars.ALL) if (car !== Cars.EDGE) assertTrue(car.name, car.allowed.none { it.startsWith("ST") || it in BATTERY_REQUESTS || it == BODY })
+        for (car in Cars.ALL) if (car !== Cars.EDGE && car !== Cars.EDGE20) assertTrue(car.name, car.allowed.none { it.startsWith("ST") || it in BATTERY_REQUESTS || it == BODY })
     }
 
     @Test fun `the body computer is never asked an engine reading, nor the other way round`() {
@@ -112,7 +112,7 @@ class ProtocolTest {
     /** Should all the spare spaces be lost too. Checked for every car, for what the owner agreed to on 2026-12-23. */
     @Test fun `no freeze frame or test result request can become a dangerous one`() {
         val new = Cars.ALL.flatMap { it.allowed }.filter { it.startsWith("02") || it.startsWith("06") }.toSet()
-        assertEquals(19 + 23, new.size)
+        assertEquals("freeze frame, tests of a four-cylinder, and what a V6 has besides", 19 + 23 + 8, new.size)
         // Clear, control, reset, session, security, write, routine, programming, by any of the standards.
         val never = setOf(0x04, 0x08, 0x10, 0x11, 0x14, 0x27, 0x28, 0x2E, 0x2F, 0x31, 0x34, 0x36, 0x37, 0x83, 0x85, 0x87)
         // These need more bytes than are left here before an engine computer does anything.
@@ -122,6 +122,35 @@ class ProtocolTest {
             if (left.isEmpty()) continue
             assertFalse("$request can become ${request.drop(lost)}", left[0] in never)
             assertFalse("$request can become ${request.drop(lost)}", left[0] in incomplete && left.size > 1)
+        }
+    }
+
+    /** Allowed by the owner on 2026-12-27, to tell the type of the car from. Nothing else of Mode 09. */
+    @Test fun `what the car is can be asked in one way only, and leaves nothing dangerous`() {
+        for (car in Cars.ALL) {
+            val older = car === Cars.SEBRING || car === Cars.RAV4 // Before CAN. Nothing in the table is that old.
+            assertEquals(car.name, if (older) emptyList<String>() else listOf("0902"), car.allowed.filter { it.startsWith("09") })
+        }
+        // 90 is no service and 02 asks for a freeze frame without saying of what.
+        assertEquals(listOf("902", "02", "2"), (1 until 4).map { "0902".drop(it) })
+        assertEquals(emptySet<String>(), harmful("0902"))
+    }
+
+    @Test fun `every new engine is asked only what the standards define`() {
+        val eco = Cars.ALL.filter { it.id.startsWith("eco") }
+        assertEquals(9, eco.size)
+        for (car in eco) {
+            assertTrue(car.name, car.own.isEmpty() && !car.hasBattery && !car.tested && car.ecoBoost && car.allowed.none { it.startsWith("22") || it.startsWith("0104") })
+            assertEquals(car.name, car.cylinders, car.cylinderMisfires.size)
+            assertTrue(car.name, car.tests.containsAll(car.cylinderMisfires.keys) && "06A${car.cylinders + 2}" !in car.tests)
+        }
+        assertEquals(listOf(3, 3, 4, 4, 4, 4, 6, 6, 6), eco.map { it.cylinders })
+        assertEquals("only the car we drove", listOf(Cars.EDGE), Cars.ALL.filter { it.tested })
+        assertEquals(listOf(Cars.EDGE, Cars.EDGE20) + eco, Cars.ALL.filter { it.ecoBoost })
+        assertTrue(Cars.ALL.last() === Cars.ANY)
+        for (car in Cars.ALL) {
+            assertTrue(car.name, Cars.byId(car.id) === car && Cars.ofFile("${car.filePrefix}_USB_20270101T000000Z_00000001.csv") === car)
+            assertTrue(car.name, Cars.TRIP_NAME.matches("${car.filePrefix}_USB_20270101T000000Z_00000001.csv"))
         }
     }
 
@@ -145,7 +174,7 @@ class ProtocolTest {
 
     /**
      * What can be left of a group. In the later standard "clear codes" is 14 with three more bytes, and in the older one 04.
-     * Only 0104, engine load, can leave 04: it is asked of the Edge and the Sebring, and of no untried car.
+     * Only 0104, engine load, can leave 04: it is asked of the Edge and the Sebring, and of no car we have not driven.
      */
     @Test fun `no group can become clear codes, except through 0104`() {
         for (car in Cars.ALL) for (request in car.allowed) if (request.startsWith("01")) for (lost in 1 until request.length) {

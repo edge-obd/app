@@ -75,8 +75,9 @@ class MainActivity : ComponentActivity(), Actions {
                 settings.askedNotifications = true
                 askNotifications()
             }
-            UploadJob.schedule(this)
         }
+        Units.from(AppSettings(this))
+        Analysis.load(this)
         val first = savedInstanceState == null && !Runner.live.value.running
         setContent {
             // The app already works underneath. Questions wait, because they would lie on top.
@@ -118,6 +119,8 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun onResume() {
         super.onResume()
+        // Like a dashcam: when the car is switched on, the gauges show without unlocking the phone.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setShowWhenLocked(AppSettings(this).autoRecord)
         // On the screen now, so Android allows the recording service to start.
         checkAdapter()
         DashcamService.start(this) // The camera too is given only to what starts now.
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity(), Actions {
     override fun onStart() {
         super.onStart()
         sharing.start()
+        UploadJob.schedule(this) // Each time the app comes to the front: Android can drop the job, and the analysis may have an answer.
     }
 
     override fun onStop() {
@@ -180,7 +184,8 @@ class MainActivity : ComponentActivity(), Actions {
     override fun stopRecording() = RecordService.stop(this)
 
     override fun startDemo() {
-        Runner.start(demo = true, folder = TripStore.demoFolder(this), opener = simulatedOpener(AppSettings(this).car), settings = AppSettings(this).engine())
+        val settings = AppSettings(this).run { engine().copy(light = false, car = demoCar, readType = false, codesOnNews = false, recall = false) }
+        Runner.start(demo = true, folder = TripStore.demoFolder(this), opener = simulatedOpener(settings.car), settings = settings)
     }
 
     override fun stopDemo() {

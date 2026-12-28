@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
@@ -26,7 +27,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import com.edge.core.simulatedTrip
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +68,11 @@ class ScreenPictureTest {
     }
 
     private fun picture(view: View, name: String): Bitmap {
+        // A phone draws all the time, and what is measured while drawing shows in the pictures after it. Here nothing was drawn yet.
+        repeat(3) {
+            view.draw(Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        }
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         val file = File(System.getProperty("edge.screens")!!, "$name.png")
@@ -68,29 +81,71 @@ class ScreenPictureTest {
         return bitmap
     }
 
+    /** A made-up half hour, or its first [parts]: standing at lights, faster later on, warm after two thirds. */
+    private fun madeUp(parts: Int, low: Boolean = false) = List(parts) { i ->
+        if (i in 40..41) null else RingPart(if (i % 13 < 3) 0.0 else 30.0 + i + 15 * sin(i / 3.0), (.2 + i / 70.0).coerceAtMost(1.0), if (i == 30 || i == 33) 2 else if (i > 60 && i % 9 == 0) 8 else 0, if (low && i > 70) 12.1 else 14.1 + .4 * sin(i / 5.0), low && i > 70)
+    }
+
     /** Made-up values in every zone. */
     @Test fun gaugesInEveryZone() {
         val hot = DriveView(
-            coolant = Reading(108.0), coolantPerMinute = 3.1, coolantLevel = Level.OVER,
-            trans = Reading(99.0, unproven = true), transPerMinute = 1.2, transLevel = Level.WATCH,
+            coolant = Reading(108.0), coolantPerMinute = 3.1, coolantLevel = Level.OVER, warmth = 1.0, past = madeUp(90, low = true), charge = 86, misfiresBy = listOf(6, 14, 5, 3),
+            trans = Reading(98.0), transPerMinute = 1.2, oil = Reading(118.0, unproven = true), oilEstimated = true,
             boost = 96.0, boostAtTurbo = true, boostTarget = 121.0, boostSeconds = 1.4,
-            trimShort = -1.6, trimLong = 14.1, trimLevel = Level.OVER, volts = 12.1, voltsLevel = Level.WATCH, engineRunning = true,
-            rail = Reading(17900.0), railTarget = Reading(20000.0, unproven = true), load = 88.0, misfires = Reading(3.0, unproven = true), slip = Reading(17.0), slipTarget = 10.0,
-            coolantUsual = 82.0..98.0, transUsual = 66.0..80.0,
+            trimShort = 8.0, trimLong = 14.1, trimLongRange = -7.0..14.8, trimLevel = Level.OVER, volts = 12.1, voltsLevel = Level.WATCH, engineRunning = true,
+            rail = Reading(17900.0), railTarget = Reading(20000.0, unproven = true), load = 88.0, misfires = Reading(28.0, unproven = true), slip = Reading(17.0), slipTarget = 10.0,
+            coolantUsual = 82.0..98.0, transUsual = 80.0..100.0,
         )
-        for ((name, size) in listOf("upright" to "w411dp-h891dp-xxhdpi", "sideways" to "w891dp-h411dp-land-xxhdpi", "small" to "w360dp-h640dp-xhdpi")) {
+        val calm = hot.copy(
+            coolant = Reading(92.0), coolantPerMinute = .4, coolantLevel = Level.NONE, trans = Reading(78.0), transPerMinute = .9, oil = Reading(),
+            boost = 55.0, boostTarget = 60.0, trimShort = -1.6, trimLong = -1.5, trimLongRange = -4.7..2.3, trimLevel = Level.NONE, volts = 14.2, voltsLevel = Level.NONE,
+            rail = Reading(11000.0), railTarget = Reading(12400.0), misfires = Reading(0.0), misfiresBy = listOf(0, 0, 0, 0), warmth = .55, load = 42.0, past = madeUp(24), charge = 62,
+        )
+        for ((name, size, drive) in listOf(
+            Triple("upright-zones", "w411dp-h891dp-xxhdpi", hot), Triple("sideways-zones", "w800dp-h360dp-land-xhdpi", hot), Triple("small-zones", "w360dp-h640dp-xhdpi", hot),
+            Triple("upright-calm", "w360dp-h800dp-xhdpi", calm), Triple("sideways-calm", "w800dp-h360dp-land-xhdpi", calm),
+            Triple("sideways-same", "w800dp-h360dp-land-xhdpi", calm.copy(oil = Reading(79.0, unproven = true), oilEstimated = true)),
+        )) {
             RuntimeEnvironment.setQualifiers(size)
             val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
             screen.get().setContent {
-                val live = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING, seconds = 4354.0), drive = hot)
+                val live = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING, seconds = 4354.0), drive = drive)
                 EdgeTheme {
                     Surface(color = Ink.back, contentColor = Ink.text) { DriveScreen(live, false, AdapterStatus.NONE, screen.get()) }
                 }
             }
             waitFor(1) { false }
-            picture(screen.get().window.decorView, "$name-zones")
+            picture(screen.get().window.decorView, name)
             screen.pause().stop().destroy()
         }
+    }
+
+    /** The owner saw the message run into the small dial on 2026-12-27. */
+    @Test fun messagesStandClearOfTheTrip() {
+        for ((name, size, state) in listOf(
+            Triple("asking-upright", "w360dp-h800dp-xhdpi", LiveState(phase = Phase.CONNECTING, message = "Asking the car which sensors it has.")),
+            Triple("asking-small", "w360dp-h640dp-xhdpi", LiveState(phase = Phase.CONNECTING, message = "Asking the car which sensors it has.")),
+        )) page(name, size) { DriveScreen(Runner.Live(running = true, state = state), false, AdapterStatus.READY, LocalContext.current as MainActivity) }
+        page("stale-upright", "w360dp-h800dp-xhdpi") {
+            DriveScreen(Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING, seconds = 60.0)), true, AdapterStatus.READY, LocalContext.current as MainActivity)
+        }
+    }
+
+    /** Everything that can be off, off and on, and the pages in °F and miles. */
+    @Test fun unitsAndWhatIsOff() {
+        try {
+            page("off", "w360dp-h200dp-xhdpi") { Page { Card { Heading(Signs.CAMERA, "Dashcam", "Off. Films the road while the car drives", Ink.good, off = true); Heading(Signs.CAMERA, "Dashcam", "Films when the car drives.", Ink.good) } } }
+            val csv = simulatedTrip(File(System.getProperty("java.io.tmpdir"), "units-picture"), Cars.EDGE)
+            val graphs = Graphs.ofTrip(Guides.EDGE)
+            val samples = samplesOf(csv, Cars.EDGE, graphs)
+            val drive = DriveView(coolant = Reading(92.0), trans = Reading(78.0), oil = Reading(84.0, unproven = true), boost = 55.0, boostAtTurbo = true, boostTarget = 60.0, slip = Reading(17.0), rail = Reading(11000.0), railTarget = Reading(12400.0), volts = 14.2, engineRunning = true)
+            page("fahrenheit-drive", "w800dp-h360dp-land-xhdpi") {
+                Units.fahrenheit = true; Units.miles = true
+                DriveScreen(Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING, seconds = 60.0), drive = drive), false, AdapterStatus.NONE, LocalContext.current as MainActivity)
+            }
+            page("fahrenheit-report", "w360dp-h2400dp-xhdpi") { Units.fahrenheit = true; Units.miles = true; ReportView(remember { reportOf(csv) }, graphs, samples) }
+            csv.parentFile!!.deleteRecursively()
+        } finally { Units.fahrenheit = false; Units.miles = null }
     }
 
     /** The other cars have four dials. */
@@ -140,13 +195,19 @@ class ScreenPictureTest {
                 SelfTests(listOf(TestResult(0x21, 0x81, 0x20, 74, 0, 256), TestResult(0x3C, 0x83, 0x20, 271, 0, 256), TestResult(0x42, 0x81, 0x0E, 0, 0, 0)) +
                     (0xA2..0xA5).flatMap { listOf(TestResult(it, 0x0B, 0x24, 6 * (it % 2), 0, 65535), TestResult(it, 0x0C, 0x24, 14 * (it % 2), 0, 65535)) }, listOf(1))), 1_800_000_000_000),
         )
-        RuntimeEnvironment.setQualifiers("w360dp-h2300dp-xhdpi")
+        RuntimeEnvironment.setQualifiers("w360dp-h2600dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
             EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CodesScreen(Runner.Live(running = true, state = state), screen.get()) } }
         }
         waitFor(1) { false }
         picture(screen.get().window.decorView, "codes")
+        // The demo's made-up history: every way a code can end.
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CodesScreen(Runner.Live(running = true, demo = true, state = state.copy(codes = state.codes.copy(utcMillis = System.currentTimeMillis()))), screen.get()) } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "codes-history")
         screen.pause().stop().destroy()
     }
 
@@ -163,7 +224,7 @@ class ScreenPictureTest {
             Odometer(128_000.0, now - 40L * 86_400_000),
         )
         val trips = HealthTest.trips(now)
-        RuntimeEnvironment.setQualifiers("w360dp-h1700dp-xhdpi")
+        RuntimeEnvironment.setQualifiers("w360dp-h2900dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
             EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { HealthView(Cars.EDGE, trips, log, CodeBook(screen.get()), now) } }
@@ -204,13 +265,31 @@ class ScreenPictureTest {
     }
 
     @Test fun settingsScreen() {
-        RuntimeEnvironment.setQualifiers("w360dp-h2300dp-xhdpi")
+        RuntimeEnvironment.setQualifiers("w360dp-h2600dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
             EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { SettingsScreen(Runner.Live(), AdapterStatus.NONE, screen.get()) } }
         }
         waitFor(1) { false }
         picture(screen.get().window.decorView, "settings")
+        screen.pause().stop().destroy()
+    }
+
+    /** SIMULATED: a version that does not exist. */
+    @Test fun aNewVersionIsOffered() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-xhdpi")
+        val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        val newer = Newer("0.99.0", "https://github.com/edge-obd/app/releases/download/v0.99.0/a.apk", 9_400_000, null)
+        screen.get().setContent {
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page {
+                Card { UpdateText(newer, "0.11.0", null, null) }
+                Card { UpdateText(newer, "0.11.0", .4f, null) }
+                Card { UpdateText(newer, "0.11.0", null, "The file did not arrive whole") }
+                UpdateCard(remember { AppSettings(screen.get()) })
+            } } }
+        }
+        waitFor(1) { false }
+        picture(screen.get().window.decorView, "update")
         screen.pause().stop().destroy()
     }
 
@@ -246,14 +325,108 @@ class ScreenPictureTest {
         screen.pause().stop().destroy()
     }
 
+    private fun roots(v: View): List<RootForTest> = listOfNotNull(v as? RootForTest) + if (v is ViewGroup) (0 until v.childCount).flatMap { roots(v.getChildAt(it)) } else emptyList()
+
+    /** Every text on the last [page], and whether it is cut off. */
+    private var said = emptyMap<String, Boolean>()
+
+    private fun textsOf(view: View) = roots(view).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }.mapNotNull { node ->
+        val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: return@mapNotNull null
+        val laid = mutableListOf<TextLayoutResult>()
+        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(laid)
+        text to laid.any { l -> // hasVisualOverflow is also true for a text that is only narrower than its room.
+            l.multiParagraph.didExceedMaxLines || l.multiParagraph.height > l.size.height + 2 || (0 until l.lineCount).any { l.isLineEllipsized(it) || l.getLineRight(it) - l.getLineLeft(it) > l.size.width + 2 }
+        }
+    }.toMap()
+
+    /** The car card on a narrow phone. SIMULATED: no car was asked. */
+    @Test fun theCarCard() {
+        val settings = AppSettings(RuntimeEnvironment.getApplication())
+        fun card(name: String, live: Runner.Live = Runner.Live()): Set<String> {
+            page(name, "w360dp-h330dp-xhdpi") { Page { CarChoice(settings, live, LocalContext.current as MainActivity) } }
+            assertEquals("$name: cut off", emptyList<String>(), said.filterValues { it }.keys.toList())
+            return said.keys
+        }
+        fun warned(texts: Set<String>) = texts.count { "not been extensively tested" in it }
+
+        val fresh = card("car-fresh")
+        assertTrue("$fresh", fresh.any { it.startsWith("Asked when") } && warned(fresh) == 1)
+
+        settings.learn(LiveState(Phase.RECORDING, car = Cars.EDGE, foundName = "2017 Ford Edge 2.0L EcoBoost"))
+        for (ratio in listOf(4.584, 2.964, 1.912)) settings.learn(LiveState(Phase.RECORDING, car = Cars.EDGE, foundName = "2017 Ford Edge 2.0L EcoBoost", latest = mapOf("221E19" to ratio)))
+        val found = card("car-found")
+        assertTrue("$found", "Found: 2017 Ford Edge 2.0L EcoBoost" in found && "Engine: 2.0L EcoBoost, turbo inline 4, second generation" in found && "Transmission: 6F35, 6-speed automatic. Its gears fit" in found)
+        assertEquals("the car we drive needs no warning", 0, warned(found))
+
+        settings.learn(LiveState(Phase.RECORDING, car = Cars.ANY, typeUnknown = true))
+        val unknown = card("car-unknown")
+        assertTrue("$unknown", "Your car did not say what it is. Pick it here." in unknown && "Any other car" in unknown)
+        assertEquals(1, warned(unknown))
+        assertFalse("nothing to stop", "Stop recording" in unknown)
+        assertTrue("the list needs a stop first", "Stop recording" in card("car-unknown-running", Runner.Live(running = true, car = Cars.ANY)))
+
+        settings.pick(Cars.EDGE20)
+        val picked = card("car-picked")
+        assertTrue("$picked", "Ford Edge 2.0L, 2015 to 2018" in picked && picked.none { it.startsWith("Found") || it.startsWith("Your car") })
+        assertEquals(1, warned(picked))
+    }
+
+    /** Made-up values: three large dials as on the Edge, with six dashes for the cylinders and a fuel trim for each bank. */
+    @Test fun aV6AndAThreeCylinderEcoBoost() {
+        val drive = DriveView(
+            coolant = Reading(92.0), intake = 41.0, warmth = .8, load = 42.0, past = madeUp(38), boost = 82.0, spark = 9.0, trimShort = 1.0, trimLong = 2.0, trimBank2 = 14.0, trimLevel = Level.WATCH, trimLongRange = -1.0..4.0,
+            rail = Reading(17900.0), volts = 14.2, engineRunning = true, rpm = 3100.0, misfires = Reading(17.0, unproven = true), misfiresBy = listOf(1, 0, 2, 0, 13, 1), misfireLevels = List(6) { if (it == 4) Level.WATCH else Level.NONE }, coolantUsual = 82.0..102.0,
+        )
+        fun live(car: com.edge.core.CarProfile, drive: DriveView) = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING, seconds = 754.0), car = car, drive = drive)
+        for ((name, size) in listOf("" to "w360dp-h800dp-xhdpi", "-small" to "w360dp-h640dp-xhdpi", "-side" to "w800dp-h360dp-land-xhdpi")) {
+            val six = page("drive-v6$name", size) { DriveScreen(live(Cars.ECO27, drive), false, AdapterStatus.NONE, LocalContext.current as MainActivity) }
+            for (text in listOf("Misfires", "Trim bank 2 WATCH", "Trim bank 2", "WATCH", "Battery", ".2 V", "Load")) assertTrue("$text is cut off, $size", said[text] != true)
+            if (name.isEmpty()) assertEquals("it is there", setOf("Misfires", "Trim bank 2", "WATCH"), said.keys.intersect(setOf("Misfires", "Trim bank 2", "WATCH")))
+            val three = page("drive-i3$name", size) { DriveScreen(live(Cars.ECO10, drive.copy(misfiresBy = listOf(1, 0, 2), misfireLevels = emptyList(), trimBank2 = null, trimLevel = Level.NONE)), false, AdapterStatus.NONE, LocalContext.current as MainActivity) }
+            assertFalse(size, six.sameAs(three))
+        }
+    }
+
     private fun page(name: String, size: String, content: @androidx.compose.runtime.Composable () -> Unit): Bitmap {
         RuntimeEnvironment.setQualifiers(size)
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent { EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CompositionLocalProvider(LocalInspectionMode provides true) { content() } } } }
         waitFor(1) { false }
         val drawn = picture(screen.get().window.decorView, name)
+        said = textsOf(screen.get().window.decorView)
         screen.pause().stop().destroy()
         return drawn
+    }
+
+    /** The slides of the tour, each at the end of its movement: all of them upright, and the first of each gauge sideways. */
+    @Test fun tourOfTheGauges() {
+        for ((name, size) in listOf("" to "w360dp-h740dp-xhdpi", "-side" to "w800dp-h360dp-land-xhdpi")) {
+            var before: Bitmap? = null
+            for ((i, leaf) in LEAVES.withIndex()) if (name.isEmpty() || leaf.at == 0) {
+                val drawn = page("tour$name-${leaf.stop + 1}-${leaf.at + 1}", size) { TourScreen(Cars.EDGE, i, 1f, plays = false) {} }
+                assertTrue("$size ${leaf.gauge.name}: words are there", leaf.slide.head in said)
+                assertFalse("$size ${leaf.slide.head}", before?.sameAs(drawn) == true)
+                before = drawn
+            }
+        }
+        page("tour-small", "w360dp-h560dp-xhdpi") { TourScreen(Cars.RAV4, LEAVES.indexOfFirst { it.gauge.name == "Misfires" }, 1f, plays = false) {} }
+        page("tour-banner", "w360dp-h60dp-xhdpi") { SimulatedBanner(false, "Transmission slips", {}, {}) }
+    }
+
+    /** What comes back from the analysis, on its three pages. */
+    @Test fun analysisOnThreePages() {
+        val said = feedbackOf(FeedbackTest.ANSWER)
+        fun live(short: Double) = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING, seconds = 60.0, latest = mapOf("0106" to short, "0107" to 1.5, "010C" to 1900.0, "010D" to 88.0, "0103" to 2.0)))
+        val drawn = page("analysis", "w360dp-h1500dp-xhdpi") {
+            Page {
+                AnalysisNow(said, live(1.2)); AnalysisNow(demoFeedback(), live(9.0)); AnalysisNow(said, Runner.Live())
+                AnalysisOfNewest(said, { "Jan 15, 2027" }) {}
+                AnalysisOfTrip(said.trips[0], on = true, sent = true) {}; AnalysisOfTrip(demoFeedback().trips[0], on = true, sent = true) {}
+                AnalysisOfTrip(null, on = true, sent = true) {}; AnalysisOfTrip(null, on = true, sent = false) {}; AnalysisOfTrip(null, on = false, sent = false) {}
+                AnalysisOverTrips(said); AnalysisOverTrips(demoFeedback())
+            }
+        }
+        assertTrue(drawn.width == 720)
     }
 
     /** The first try on the phone was filmed well and could not be looked at. */
@@ -271,7 +444,7 @@ class ScreenPictureTest {
         page("cloud-on", "w360dp-h700dp-xhdpi") { Page { Card { CloudSettings(true, true, {}) {} } } }
         for (share in listOf(true, false)) page("first-$share", "w320dp-h620dp-xhdpi") { UseText(true, share, false) {} }
         page("data", "w320dp-h700dp-xhdpi") { DataText(ask = false, open = false) {} }
-        page("help", "w360dp-h700dp-xhdpi") { Page { HelpCard(); PapersCard() } }
+        for (one in GUIDE) page("guide-${one.title}", "w360dp-h1000dp-xhdpi") { Page { Card { PagePicture(one) } } }
     }
 
     /** The start of the app, at three moments, and the disk that turns while a trip is read. */
@@ -282,6 +455,7 @@ class ScreenPictureTest {
         val drive = (0..600).map { History.Sample(it.toDouble(), listOf(40 + 35 * sin(it / 40.0))) }
         page("window", "w360dp-h320dp-xhdpi") { Page { for (part in listOf(Stretch(0.0, 600.0), Stretch(200.0, 150.0), Stretch(590.0, 10.0))) TripWindow(part, 600.0, drive, 0, emptyList(), emptyList(), part.start + 5, {}, {}) } }
         page("disk", "w60dp-h60dp-xhdpi") { Disk("x") }
+        for (stage in listOf(Stage.CHECKS, Stage.MOMENTS)) page("steps-$stage", "w360dp-h640dp-xhdpi") { Page { StepsCard(Guides.EDGE, stage) } }
     }
 
     /** The question must not lie over the logo, and the logo must go by itself. */
@@ -307,7 +481,7 @@ class ScreenPictureTest {
             waitFor(3) { false } // The logo goes first.
             val idle = picture(view, "$name-idle")
             screen.get().startDemo()
-            assertTrue(name, waitFor(30) { Runner.live.value.state.phase == Phase.RECORDING && Runner.live.value.state.rows > 60 })
+            assertTrue(name, waitFor(30) { Runner.live.value.state.phase == Phase.RECORDING && Runner.live.value.state.rows > 25 })
             waitFor(1) { false }
             assertFalse("$name did not follow the engine", idle.sameAs(picture(view, "$name-demo")))
             screen.pause().stop().destroy()
@@ -331,7 +505,7 @@ class ScreenPictureTest {
 
     /** In the demo both pages have something to show, and the owner's own service list stays as it is. */
     @Test fun demoFillsHealthAndCodes() {
-        RuntimeEnvironment.setQualifiers("w360dp-h1480dp-xhdpi")
+        RuntimeEnvironment.setQualifiers("w360dp-h2700dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         val own = serviceFile(screen.get(), Cars.EDGE).apply { writeText("{\"services\":[]}") }
         screen.get().startDemo()

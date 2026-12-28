@@ -1,5 +1,6 @@
 package com.edge.core
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,6 +35,8 @@ class CodesTest {
         assertEquals(0, payload(listOf("7E8 03 41 0B 0B 2D"), -1).size)
     }
 
+    private val NONE = mapOf(3 to emptyList<Int>(), 7 to emptyList())
+    private val FAULT = mapOf(3 to listOf(0x0171), 7 to listOf(0x0301))
     private fun bench(car: WireCar) = Bench(temp.root, car.opener, car.pace)
     private fun wire(volts: Double = 14.1) = WireCar(FakePace(), { key, _ -> if (key == "010C") 800.0 else if (key == "0105") 80.0 else null }, 1).also { car -> car.volts = { volts } }
 
@@ -50,6 +53,73 @@ class CodesTest {
         assertNull("this car has no list of permanent codes, which is not the same as none", kept["permanent"])
         assertFalse("nothing ever asks to clear", car.heard.any { it.bytes[0] == 4 })
         assertTrue("the trip went on", b.rows().last().getValue("Time (s)").toDouble() > 30)
+    }
+
+    @Test fun `an earlier reading on the same trip is kept too`() {
+        val car = wire()
+        car.codes = mapOf(3 to listOf(0x0171), 7 to listOf(0x0301))
+        val b = bench(car)
+        car.pace.after(30.0) { b.engine.readCodes() }
+        car.pace.after(60.0) { car.codes = mapOf(3 to emptyList(), 7 to emptyList()); b.engine.readCodes() }
+        b.run(100.0)
+        val kept = b.info()["codes"] as Map<*, *>
+        assertEquals(emptyList<String>(), kept["stored"])
+        val before = (kept["before"] as List<*>).single() as Map<*, *>
+        assertEquals(listOf("P0171") to listOf("P0301"), before["stored"] to before["pending"])
+        assertTrue((before["t"] as Number).toDouble() < (kept["t"] as Number).toDouble())
+    }
+
+    @Test fun `codes are read by themselves only when one appears`() {
+        fun wired(speed: (Double) -> Double): WireCar {
+            val pace = FakePace()
+            val began = pace.now()
+            return WireCar(pace, { key, _ -> if (key == "010C") 800.0 else if (key == "0105") 80.0 else if (key == "010D") speed(pace.now() - began) else null }, 1).also { it.volts = { 14.1 }; it.codes = NONE }
+        }
+        fun drive(car: WireCar, folder: File = temp.newFolder(), news: Boolean = true, before: (Bench) -> Unit = {}): Bench {
+            val b = Bench(folder, car.opener, car.pace, EngineSettings(minFreeBytes = 0, codesOnNews = news))
+            before(b)
+            b.run(600.0)
+            assertFalse("nothing ever asks to clear", car.heard.any { it.bytes[0] == 4 })
+            return b
+        }
+        fun WireCar.lists() = heard.count { it.bytes[0] == 3 }
+        fun WireCar.lamps() = heard.count { it.bytes.toList() == listOf(1, 1) }
+        fun Bench.at() = ((info()["codes"] as Map<*, *>?)?.get("t") as Number?)?.toDouble()
+
+        val quiet = wired { 0.0 }
+        drive(quiet)
+        assertEquals("nothing new, so no list is asked for", 0, quiet.lists())
+        assertTrue("one short question every two minutes: ${quiet.lamps()}", quiet.lamps() in 4..8)
+
+        // It comes up on the road at 200 s. The car stops at 400 s.
+        val road = wired { now -> if (now < 400) 50.0 else 0.0 }
+        val news = drive(road) { road.pace.after(200.0) { road.codes = FAULT } }
+        assertTrue("read at the stop: ${news.at()}", news.at()!! in 370.0..430.0)
+        assertEquals(listOf("P0171"), news.live.codes.codes!!.stored)
+        assertTrue(news.live.codes.short && !news.live.codes.busy)
+        assertNull("the long part is not asked for", news.live.codes.codes!!.tests)
+        val once = road.lists()
+        assertTrue("$once", once in 1..3)
+        assertTrue("the trip went on", news.rows().last().getValue("Time (s)").toDouble() > 550)
+
+        val still = wired { 0.0 }.also { it.codes = FAULT }
+        drive(still, news.folder)
+        assertEquals("the next trip knows it already, also after a new start of the app", 0, still.lists())
+
+        val more = wired { 0.0 }.also { it.codes = mapOf(3 to listOf(0x0171, 0x0456), 7 to emptyList()) }
+        drive(more, news.folder)
+        assertTrue("a second one is news", more.lists() > 0)
+
+        val moving = wired { 50.0 }.also { it.codes = FAULT }
+        val never = drive(moving)
+        assertEquals("not while it moves", 0, moving.lists())
+        val next = wired { 0.0 }.also { it.codes = FAULT }
+        drive(next, never.folder)
+        assertTrue("so the next trip still has to", next.lists() > 0)
+
+        val off = wired { 0.0 }.also { it.codes = FAULT }
+        drive(off, news = false)
+        assertEquals("switched off", 0 to 0, off.lists() to off.lamps())
     }
 
     @Test fun `a car without codes says so itself`() {
@@ -93,6 +163,23 @@ class CodesTest {
         assertTrue("the trip went on", b.rows().last().getValue("Time (s)").toDouble() > 30)
     }
 
+    /** The owner on 2026-12-26: the app should be looking at which cylinder misfires. SIMULATED. */
+    @Test fun `misfires of each cylinder are read during the drive`() {
+        fun counts(second: Int) = (0xA2..0xA5).associateWith { listOf(listOf(0x0B, 0x24, 0, 0, 0xFFFF), listOf(0x0C, 0x24, if (it == 0xA3) second else 0, 0, 0xFFFF)) }
+        val car = wire()
+        car.results = counts(2)
+        car.pace.after(60.0) { car.results = counts(19) }
+        val b = bench(car)
+        b.run(120.0)
+        val second = b.rows().mapNotNull { it["MISSES_CYL2 (count)"]?.toDoubleOrNull() }
+        assertEquals(2.0, second.first(), 0.0)
+        assertEquals(19.0, second.last(), 0.0)
+        assertEquals(0.0, b.rows().mapNotNull { it["MISSES_CYL3 (count)"]?.toDoubleOrNull() }.max(), 0.0)
+        val asked = car.heard.count { it.bytes == listOf(6, 0xA3) }
+        assertTrue("$asked times in two minutes", asked in 4..9)
+        assertFalse("nothing ever asks to clear", car.heard.any { it.bytes[0] == 4 })
+    }
+
     @Test fun `with everything a car can have, recording pauses only for seconds`() {
         val car = wire()
         car.clearedKm = 500
@@ -129,7 +216,7 @@ class CodesTest {
         car.results = misfires
         val b = bench(car)
         car.pace.after(40.0) { b.engine.readCodes() }
-        fun watch() { if (car.heard.any { it.bytes[0] == 6 }) car.present = false else car.pace.after(.01) { watch() } }
+        fun watch() { if (car.heard.any { it.bytes == listOf(6, 0x21) }) car.present = false else car.pace.after(.01) { watch() } }
         car.pace.after(40.0) { watch() }
         b.run(75.0)
         val shown = b.live.codes

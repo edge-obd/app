@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.edge.core.CLEARED_MAX_KM
 import com.edge.core.CarProfile
 import com.edge.core.CodeState
+import com.edge.core.Fault
 import com.edge.core.FreezeFrame
 import com.edge.core.Phase
 import com.edge.core.SelfTests
@@ -33,6 +37,8 @@ import java.io.File
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -55,11 +61,50 @@ fun CodesScreen(live: Runner.Live, actions: Actions, here: Boolean = true) {
     // In the demo nothing is asked of a car, so the made-up codes come by themselves. A real car is asked only on the button.
     val askAlone = here && live.demo && live.state.phase == Phase.RECORDING && !live.stopping && !state.busy && state.codes == null
     LaunchedEffect(askAlone) { if (askAlone) actions.readCodes() }
+    // Made up in the demo: the owner's trips are not even opened then. A finished trip brings its own readings along.
+    val kept by produceState<List<CodeReading>?>(null, live.car, live.demo, live.state.tripId, live.running) {
+        value = if (live.demo) demoReadings(System.currentTimeMillis(), live.car) else withContext(Dispatchers.IO) { codeReadingsOf(TripStore(TripStore.realFolder(context)).list(), live.car) }
+    }
     Page {
         Head(live, state, book, actions::readCodes)
-        state.codes?.let { CodeLists(it, state.busy, live.car, book) }
+        val history: @Composable () -> Unit = { kept?.let { CodeLog(withNewest(it, state.codes, state.utcMillis), live.demo, live.car, book) } }
+        val codes = state.codes
+        if (codes == null) history() else CodeLists(codes, state.busy, live.car, book, state.short, AppSettings(context).fordReads, history)
     }
 }
+
+/** What came up over time and how each code ended. */
+@Composable
+private fun CodeLog(readings: List<CodeReading>, demo: Boolean, car: CarProfile, book: CodeBook) {
+    val spells = remember(readings) { codeSpellsOf(readings) }
+    Section("Code history")
+    if (demo) Dim("SIMULATED: made-up codes. Your own history comes back when the demo stops.")
+    if (readings.isEmpty()) return Card { Dim("Nothing yet. The app reads the codes when you ask, and by itself when the engine light comes on or a new code is stored. Every answer shows up here.") }
+    val times = if (readings.size == 1) "1 reading" else "${readings.size} readings"
+    if (spells.isEmpty()) Card(Ink.good) { Line("No codes in $times since ${dayOf(readings.first().millis)}", "", Ink.good, Signs.CHECK) }
+    for (one in spells) key(one.code, one.first) {
+        val colour = when (one.end) {
+            CodeEnd.THERE -> Ink.watch
+            CodeEnd.ITSELF -> Ink.good
+            CodeEnd.CLEARED -> Ink.cold
+            CodeEnd.UNKNOWN -> Ink.grey
+        }
+        Fold(
+            if (one.end == CodeEnd.THERE) Signs.WARNING else if (one.end == CodeEnd.ITSELF) Signs.CHECK else Signs.CLOCK, one.code, book.of(car, one.code).title, colour,
+            pills = listOfNotNull(one.end.words to colour, if (one.again) "Came back" to Ink.watch else null),
+        ) {
+            Line("First seen", dayOf(one.first))
+            Line("Last seen", dayOf(one.last))
+            one.gone?.let { Line("Gone on", dayOf(it)) }
+            Line("Seen as", one.kinds.joinToString())
+            Line("In", if (one.times == 1) "1 reading" else "${one.times} readings")
+            Dim(one.end.why)
+        }
+    }
+    if (spells.isNotEmpty()) Dim("From $times since ${dayOf(readings.first().millis)}. What came and went between two readings is not seen. Pending codes do not switch the light on: only your own reading finds them.")
+}
+
+private fun dayOf(millis: Long?): String = millis?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "unknown date"
 
 /** The answer to "is something wrong?" and the button. */
 @Composable
@@ -94,14 +139,18 @@ private fun Head(live: Runner.Live, state: CodeState, book: CodeBook, read: () -
 }
 
 @Composable
-private fun CodeLists(codes: TroubleCodes, busy: Boolean, car: CarProfile, book: CodeBook) {
+private fun CodeLists(codes: TroubleCodes, busy: Boolean, car: CarProfile, book: CodeBook, short: Boolean, watched: Boolean, history: @Composable () -> Unit) {
     val found = kindsOf(codes)
+    // As the recording does it: the first two kinds of the stored and then the pending ones.
+    val first = Fault.all(codes.stored.orEmpty() + codes.pending.orEmpty())
     // The most urgent first, and that one is open.
-    found.entries.sortedByDescending { levelOf(book.of(car, it.key).urgency) }.forEachIndexed { i, (code, kinds) -> CodeCard(book.of(car, code), kinds, i == 0) }
+    found.entries.sortedByDescending { levelOf(book.of(car, it.key).urgency) }.forEachIndexed { i, (code, kinds) -> CodeCard(book.of(car, code), kinds, i == 0, if (car.hasOwn && watched) Fault.of(code)?.takeIf { it in first }?.words else null) }
     val said = codes.announced
     if (said != null && codes.stored != null && said != codes.stored!!.size) Card(Ink.watch) { Text("The car says it has $said stored, so this list may not be complete. Read again.", color = Ink.watch, fontSize = 14.sp) }
     val untold = listOf("stored" to codes.stored, "pending" to codes.pending, "permanent" to codes.permanent).filter { it.second == null }.map { it.first }
     if (untold.isNotEmpty()) Dim("The car gave no list of ${untold.joinToString(" or ")} codes.")
+
+    history()
 
     Section("At a glance")
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -121,15 +170,18 @@ private fun CodeLists(codes: TroubleCodes, busy: Boolean, car: CarProfile, book:
             Dim("By the published rules for gasoline cars from 2001 on. States differ and the station decides.")
         }
     }
-    SavedReadings(codes, busy, car, book)
-    if (car.hasTests) TestResults(codes.tests, busy, car, book)
+    if (short) Card { Dim("The app read the codes by itself, in short. Tap Read again for the readings saved with a fault and the car's own test results.") }
+    else {
+        SavedReadings(codes, busy, car, book)
+        if (car.hasTests) TestResults(codes.tests, busy, car, book)
+    }
     codes.checks?.let { OwnChecks(it) }
-    if (car.id == "edge") Dim("Only the engine computer is asked. Brakes, airbags and the body have their own codes.")
+    if (car.id == "edge" || car.id == "edge20") Dim("Only the engine computer is asked. Brakes, airbags and the body have their own codes.")
 }
 
 /** One code: what it is, how urgent, and opened up where to look. */
 @Composable
-private fun CodeCard(text: CodeText, kinds: List<String>, open: Boolean) {
+private fun CodeCard(text: CodeText, kinds: List<String>, open: Boolean, watched: String? = null) {
     val level = levelOf(text.urgency)
     val colour = if (level == Level.NONE) Ink.grey else colourOf(level)
     val pills = listOfNotNull(text.urgency.takeIf { it.isNotEmpty() }?.let { "Urgency: ${it.lowercase()}" to colour }) + kinds.map { it.replaceFirstChar(Char::uppercase) to Ink.cold }
@@ -140,6 +192,7 @@ private fun CodeCard(text: CodeText, kinds: List<String>, open: Boolean) {
             for (part in parts) Line(part.replaceFirstChar(Char::uppercase), "", Ink.cold, Signs.WRENCH)
         }
         for (kind in kinds) Dim(MEANING.getValue(kind))
+        if (watched != null) Dim("While it is there, the app looks more closely at $watched.")
     }
 }
 
@@ -205,13 +258,14 @@ private fun TestResults(tests: SelfTests?, busy: Boolean, car: CarProfile, book:
         }
         if (idle.isNotEmpty()) Dim("Not run since the car's memory was cleared: ${idle.joinToString { testName(car, it) }}.")
         if (tests.unread.isNotEmpty()) Dim("Asked, but no readable answer: ${tests.unread.joinToString(transform = ::monitorName)}.")
-        Dim("Names from Ford's public tables for other model years, not confirmed on this car. A result outside its limit is not yet a trouble code.")
+        Dim("Names from Ford's public tables for other model years. A result outside its limit is not yet a trouble code.")
     }
 }
 
 /** In km and miles, because the dash of a US car counts miles. */
 fun sinceCleared(km: Int?): String = when {
     km == null -> "not told"
+    Units.miles == true -> "${show(km / KM_PER_MILE)} mi${if (km >= CLEARED_MAX_KM) " or more" else ""}"
     km >= CLEARED_MAX_KM -> "$km km or more"
     else -> "$km km (${show(km / KM_PER_MILE)} mi)"
 }
@@ -224,10 +278,18 @@ private fun levelOf(urgency: String) = when (urgency) {
 
 /** The codes kept with a trip, or null when none were read on it. */
 fun codesOf(info: File?): TroubleCodes? = try {
-    val kept = info?.let { JSONObject(it.readText()).optJSONObject("codes") }
-    fun number(name: String) = if (kept == null || kept.isNull(name)) null else kept.getInt(name)
-    fun list(name: String) = kept?.optJSONArray(name)?.let { all -> List(all.length()) { all.getString(it) } }
-    kept?.let {
+    info?.let { JSONObject(it.readText()).optJSONObject("codes") }?.let(::codesIn)
+} catch (ignored: JSONException) {
+    null
+} catch (ignored: IOException) {
+    null
+}
+
+/** One reading as it was kept. */
+internal fun codesIn(kept: JSONObject): TroubleCodes {
+    fun number(name: String) = if (kept.isNull(name)) null else kept.getInt(name)
+    fun list(name: String) = kept.optJSONArray(name)?.let { all -> List(all.length()) { all.getString(it) } }
+    return kept.let {
         TroubleCodes(
             if (it.isNull("lamp")) null else it.getBoolean("lamp"), if (it.isNull("announced")) null else it.getInt("announced"),
             list("stored"), list("pending"), list("permanent"), number("clearedKm"),
@@ -244,10 +306,6 @@ fun codesOf(info: File?): TroubleCodes? = try {
             },
         )
     }
-} catch (ignored: JSONException) {
-    null
-} catch (ignored: IOException) {
-    null
 }
 
 private fun <T> JSONArray.each(one: JSONArray.(Int) -> T) = List(length()) { one(it) }

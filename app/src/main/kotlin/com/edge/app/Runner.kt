@@ -4,11 +4,15 @@ import android.os.SystemClock
 import android.util.Log
 import com.edge.core.CarProfile
 import com.edge.core.Cars
+import com.edge.core.DEMO_SPEED
+import com.edge.core.DemoStage
 import com.edge.core.DriveEngine
+import com.edge.core.EngineFactory
 import com.edge.core.EngineSettings
 import com.edge.core.LinkOpener
 import com.edge.core.LiveState
 import com.edge.core.Phase
+import com.edge.core.Scenario
 import com.edge.core.createEngine
 import com.edge.core.recoverTrips
 import java.io.File
@@ -23,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object Runner {
     private const val TRIES = 5
     internal var retryMs = 10_000L // Tests make it shorter.
+    internal var engines = EngineFactory { folder, opener, settings, onState -> createEngine(folder, opener, settings, onState) } // And this one tell what they need.
 
     data class Live(
         val running: Boolean = false,
@@ -39,14 +44,43 @@ object Runner {
         val history: History? = null,
         /** Nothing runs, but the service waits for the car to move. */
         val resting: Boolean = false,
+        /** The part of the demo the owner slid to. Null in the whole drive. */
+        val scenario: Scenario? = null,
+        /** Which one it is, and how many there are with the whole drive. */
+        val scene: Int = 0,
+        val scenes: Int = 0,
     )
 
-    private class Run(val demo: Boolean, val car: CarProfile, val onState: (LiveState) -> Unit, val onEnd: () -> Unit) {
+    private class Run(val demo: Boolean, start: CarProfile, val onState: (LiveState) -> Unit, val onEnd: () -> Unit) {
         lateinit var engine: DriveEngine
-        val model = DriveModel(Guides.of(car))
-        val history = History(Guides.of(car).graphs)
+        var car = start
+            private set
+        private fun modelOf(car: CarProfile) = if (demo) DriveModel(Guides.of(car), Past.DEMO_SECONDS, MisfireRate.DEMO_STAYS) else DriveModel(Guides.of(car))
+        var model = modelOf(start)
+            private set
+        var history = History(Guides.of(start).graphs)
+            private set
         @Volatile var stopping = false
+        val stage = if (demo) DemoStage(start) else null
+        var last: LiveState? = null
+
+        /** Another part of the demo: nothing of the one before stays on the dials. */
+        fun anew() {
+            model = modelOf(car)
+            history = History(Guides.of(car).graphs)
+        }
+
+        /** The car said what it is: its dials, limits and graphs begin anew. Only while the [Runner] is locked, as all use of these three. */
+        fun follow(found: CarProfile) {
+            if (found === car) return
+            car = found
+            model = modelOf(found)
+            history = History(Guides.of(found).graphs)
+        }
     }
+
+    /** Made up, as everything in the demo. */
+    private const val DEMO_CHARGE = 78
 
     private val turn = Any() // Held by the running engine, so a new one waits until the old one has let go of the adapter.
     private var current: Run? = null
@@ -69,7 +103,7 @@ object Runner {
             old.engine.stop()
         }
         val run = Run(demo, settings.car, onState, onEnd)
-        run.engine = createEngine(folder, opener, settings) { publish(run, it) }
+        run.engine = engines.create(folder, opener, if (demo) settings.copy(readType = false, light = true) else settings) { publish(run, it) } // A demo is the car it was started with.
         current = run
         _live.value = Live(running = true, demo = demo, receivedAt = SystemClock.elapsedRealtime(), car = settings.car, history = run.history)
         Thread({ work(run, folder) }, "edge-engine").start()
@@ -82,6 +116,14 @@ object Runner {
         run.stopping = true
         _live.value = _live.value.copy(stopping = true)
         run.engine.stop()
+    }
+
+    /** The demo's next part, or the one before. It is there at once. */
+    @Synchronized
+    fun slide(by: Int) {
+        val run = current?.takeIf { it.demo && !it.stopping } ?: return
+        run.stage?.move(by)
+        run.last?.let { publish(run, it) }
     }
 
     private var resting = false
@@ -134,15 +176,20 @@ object Runner {
         while (!run.stopping && SystemClock.elapsedRealtime() < end) Thread.sleep(100)
     }
 
-    private fun publish(run: Run, state: LiveState) {
+    private fun publish(run: Run, told: LiveState) {
         synchronized(this) {
             if (current !== run) return
+            told.car?.let(run::follow)
             val now = SystemClock.elapsedRealtime()
-            val drive = run.model.add(state, now / 1000.0)
-            run.history.add(state, drive, now / 1000.0)
-            _live.value = Live(true, run.demo, state, drive, now, run.stopping, run.car, run.history)
+            val seconds = now / 1000.0 * (if (run.demo) DEMO_SPEED else 1.0) // The demo's clock, for its holds, rings and graphs too.
+            run.last = told
+            val (state, anew) = run.stage?.show(told, seconds) ?: (told to false)
+            if (anew) run.anew()
+            val drive = run.model.add(state, seconds).let { if (run.demo && it.charge == null && Guides.of(run.car).ownReadings) it.copy(charge = DEMO_CHARGE) else it }
+            run.history.add(state, run.model.read, seconds) // Only what was really read.
+            _live.value = Live(true, run.demo, state, drive, now, run.stopping, run.car, run.history, scenario = run.stage?.scenario, scene = run.stage?.at ?: 0, scenes = run.stage?.count ?: 0)
         }
-        run.onState(state)
+        run.onState(told)
     }
 
     private fun finish(run: Run, fault: String?) {

@@ -5,6 +5,7 @@
 //   GET    /v1/trips          the trips of this phone's own folder
 //   GET    /v1/trips/<trip>   one of them back, gzip
 //   DELETE /v1/trips/<trip>   takes one out of the folder
+//   GET    /v1/feedback       what the analysis says about the trips of this phone, or 404 while there is nothing yet
 //   POST   /v1/news           an e-mail address that wants to hear about new things, never together with a folder
 //   DELETE /v1/news           takes that address off the list
 //
@@ -14,7 +15,8 @@
 // The free plan gives 10 ms of processor time for a request. So a trip is not unpacked or checked here: GitHub answers
 // with git's own checksum of what it stored, and the phone compares that with its own.
 
-export const TERMS = "1"; // The version of docs/TERMS.md that the owner of the phone agreed to. Without it nothing is taken.
+export const TERMS = "2"; // The version of docs/TERMS.md that the owner of the phone agreed to. Without it nothing is taken.
+const STILL = ["1"]; // Older versions that apps in use still send. Take one out when no phone shows it any more.
 export const LIMITS = {
   chars: 2_000_000,             // Of base64: 1.5 MB packed, about six hours of driving.
   folderDay: 60,                // Trips of one phone in a day, also when it catches up.
@@ -69,7 +71,7 @@ function trouble(answer) {
 }
 
 async function put(request, env, folder, trip) {
-  if (request.headers.get("X-Terms") !== TERMS) return reply(403, { error: "terms" });
+  if (![TERMS, ...STILL].includes(request.headers.get("X-Terms"))) return reply(403, { error: "terms" });
   if (Number(request.headers.get("Content-Length") ?? Infinity) > LIMITS.chars) return reply(413, { error: "size" });
   const content = await request.text();
   if (content.length > LIMITS.chars) return reply(413, { error: "size" });
@@ -120,6 +122,14 @@ async function get(env, folder, trip) {
   const answer = await gitHub(env, "GET", pathOf(folder, trip), undefined, "application/vnd.github.raw+json");
   if (answer.status !== 200) return trouble(answer);
   return new Response(answer.body, { headers: { "Content-Type": "application/gzip", "Cache-Control": "no-store", "X-Git-Sum": known.sha } });
+}
+
+/** Written by the analysis after every new trip. Only ever the file of the folder that asks. */
+async function feedback(env, folder) {
+  const answer = await gitHub(env, "GET", `reports/${folder}/FEEDBACK.json`, undefined, "application/vnd.github.raw+json");
+  if (answer.status === 404) return reply(404, { error: "nothing yet" });
+  if (answer.status !== 200) return trouble(answer);
+  return new Response(answer.body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
 
 async function remove(env, folder, trip) {
@@ -177,6 +187,7 @@ export default {
       if (isNews) return await news(request, env);
       if (!ready(env)) return reply(503, { error: "not set up" });
       if (url.pathname === "/v1/trips" && request.method === "GET") return await list(env, folder);
+      if (url.pathname === "/v1/feedback" && request.method === "GET") return await feedback(env, folder);
       const trip = url.pathname.startsWith("/v1/trips/") ? url.pathname.slice(10) : "";
       if (!TRIP.test(trip)) return reply(404, { error: "not here" });
       if (request.method === "PUT") return await put(request, env, folder, trip);

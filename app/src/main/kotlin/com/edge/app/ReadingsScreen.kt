@@ -1,5 +1,6 @@
 package com.edge.app
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -54,11 +55,15 @@ private val GRID = Color(0xFF2B323A)
 
 /** The most telling readings as graphs over one common time, and below them every reading the car offers. */
 @Composable
-fun ReadingsScreen(live: Runner.Live) {
+fun ReadingsScreen(live: Runner.Live, said: Feedback? = null) {
     val sensors = live.state.sensors
     val samples = live.history?.all().orEmpty()
     if (sensors.isEmpty() && samples.isEmpty()) {
-        Text("Readings appear here when the car answers.", Modifier.padding(16.dp), color = Ink.dim, fontSize = 18.sp)
+        if (said == null) Text("Readings appear here when the car answers.", Modifier.padding(16.dp), color = Ink.dim, fontSize = 18.sp)
+        else Page {
+            AnalysisNow(said, live)
+            Text("Readings appear here when the car answers.", color = Ink.dim, fontSize = 18.sp)
+        }
         return
     }
     var minutes by rememberSaveable { mutableStateOf(5) }
@@ -70,13 +75,19 @@ fun ReadingsScreen(live: Runner.Live) {
     val at = picked?.takeIf { it >= newest - length }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (said != null) item(key = "analysis") { Box(Modifier.padding(top = 10.dp)) { AnalysisNow(said, live) } }
         if (shown.isNotEmpty()) {
             item(key = "window") {
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    for (choice in listOf(1, 5, 15)) Chip("$choice min", minutes == choice) { minutes = choice; picked = null }
-                    Spacer(Modifier.weight(1f))
-                    if (at != null) Chip("${ago(newest - at)} ago  ✕", true) { picked = null }
-                    else Text(if (live.running) "Tap to look back" else "Last trip", color = Ink.dim, fontSize = 13.sp, maxLines = 1)
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Three equal parts over the whole width, as the owner asked.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (choice in listOf(1, 5, 15)) Chip("$choice min", minutes == choice, Modifier.weight(1f)) { minutes = choice; picked = null }
+                    }
+                    // Always as high, so that the graph does not jump away under the finger.
+                    Box(Modifier.padding(top = 6.dp).height(36.dp), Alignment.Center) {
+                        if (at != null) Chip("${ago(newest - at)} ago  ✕", true, Modifier) { picked = null }
+                        else Text(if (live.running) "Tap to look back" else "Last trip", color = Ink.dim, fontSize = 13.sp, maxLines = 1)
+                    }
                 }
             }
             var first = 0
@@ -96,7 +107,7 @@ fun ReadingsScreen(live: Runner.Live) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(sensor.name, fontSize = 18.sp)
-                    Text(if (!sensor.ford) sensor.header else if (sensor.checked) "Ford-only, same as FORScan" else if (sensor.id.startsWith("01")) "Toyota-only, not verified" else "Ford-only, not verified", color = Ink.dim, fontSize = 13.sp)
+                    Text(if (!sensor.ford) Units.header(sensor.header) else if (sensor.checked) "Ford-only, same as FORScan" else if (sensor.id.startsWith("01")) "Toyota-only, not verified" else "Ford-only, not verified", color = Ink.dim, fontSize = 13.sp)
                 }
                 Text(valueText(sensor.header, live.state.latest[sensor.id]) { show(it, 2) }, fontSize = 20.sp)
             }
@@ -108,14 +119,17 @@ fun ReadingsScreen(live: Runner.Live) {
 private fun ago(seconds: Double) = if (seconds < 90) "${show(seconds)} s" else "${show(seconds / 60, 1).removeSuffix(".0")} min"
 
 @Composable
-internal fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
+internal fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier.padding(end = 8.dp), onClick: () -> Unit) {
     Text(
         text,
-        Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50)).background(if (on) Ink.grey else Ink.tile)
+        modifier.clip(RoundedCornerShape(50)).background(if (on) Ink.grey else Ink.tile)
             .selectable(on, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
-        color = if (on) Ink.back else Ink.grey, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        color = if (on) Ink.back else Ink.grey, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1,
     )
 }
+
+/** In the unit the owner chose. */
+private fun Graph.shown(sample: History.Sample, place: Int) = Units.value(unit, sample.values[place])
 
 /** The values of [at], or the newest ones, then the lines. [left] and [right] say which times the ends are. */
 @Composable
@@ -125,17 +139,17 @@ internal fun GraphTile(
 ) {
     val now = if (at == null) samples.lastOrNull() else nearest(samples, at)
     Column(Modifier.fillMaxWidth().background(Ink.tile, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
-        Text(graph.title + if (graph.unit.isEmpty()) "" else ", ${graph.unit}", color = Ink.dim, fontSize = 14.sp)
+        Text(graph.title + if (graph.unit.isEmpty()) "" else ", ${Units.name(graph.unit)}", color = Ink.dim, fontSize = 14.sp)
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
             graph.traces.forEachIndexed { i, trace ->
-                val seen = samples.mapNotNull { it.values[first + i] }
+                val seen = samples.mapNotNull { graph.shown(it, first + i) }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(width = 14.dp, height = 4.dp).background(LINES[i], RoundedCornerShape(2.dp)))
                         Spacer(Modifier.width(6.dp))
                         Text(trace.label, color = Ink.grey, fontSize = 13.sp, maxLines = 1)
                     }
-                    Text(show(now?.values?.get(first + i), graph.decimals), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                    Text(show(now?.let { graph.shown(it, first + i) }, graph.decimals), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (seen.isEmpty()) "not arriving" else "${show(seen.min(), graph.decimals)} to ${show(seen.max(), graph.decimals)}", color = Ink.dim, fontSize = 13.sp, maxLines = 1)
                 }
             }
@@ -153,7 +167,7 @@ private fun Lines(
     val gap = if (drawn.size == samples.size) History.GAP_S else maxOf(History.GAP_S, 1.5 * length / THIN)
     val measurer = rememberTextMeasurer()
     val small = TextStyle(color = Ink.dim, fontSize = 11.sp)
-    val scale = Scale.of(samples.flatMap { s -> graph.traces.indices.mapNotNull { s.values[first + it] } }, graph.span)
+    val scale = Scale.of(samples.flatMap { s -> graph.traces.indices.mapNotNull { graph.shown(s, first + it) } }, Units.size(graph.unit, graph.span))
     val texts = scale.lines.map { it to measurer.measure(show(it, if (scale.step < 1) 1 else 0), small) }
     val left = texts.maxOf { it.second.size.width }
     // The gestures below outlive this drawing, so they look up the newest numbers.
@@ -188,7 +202,7 @@ private fun Lines(
             var before: History.Sample? = null
             var last: Offset? = null
             for (sample in drawn) {
-                val value = sample.values[first + i]
+                val value = graph.shown(sample, first + i)
                 if (value == null) { before = null; continue }
                 val spot = Offset(x(sample.at), y(value))
                 val joined = before != null && sample.at - before.at <= gap
@@ -202,7 +216,7 @@ private fun Lines(
         if (at != null) {
             drawLine(Ink.grey, Offset(x(at), roof), Offset(x(at), floor), 1.dp.toPx())
             nearest(samples, at)?.let { sample ->
-                for (i in graph.traces.indices.reversed()) sample.values[first + i]?.let {
+                for (i in graph.traces.indices.reversed()) graph.shown(sample, first + i)?.let {
                     val spot = Offset(x(sample.at), y(it))
                     drawCircle(Ink.tile, 6.dp.toPx(), spot); drawCircle(LINES[i], 4.dp.toPx(), spot)
                 }

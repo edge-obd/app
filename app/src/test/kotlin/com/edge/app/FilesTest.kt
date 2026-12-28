@@ -1,5 +1,7 @@
 package com.edge.app
 
+import android.app.job.JobScheduler
+import android.net.NetworkCapabilities
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -76,7 +78,7 @@ class FilesTest {
                 if (xml.eventType == XmlPullParser.START_TAG && xml.name != "paths") open.add(xml.name + ":" + xml.getAttributeValue(null, "path"))
             }
         }
-        assertEquals(listOf("files-path:trips/", "files-path:films/", "cache-path:manuals/"), open) // The last holds only copies of our own PDFs.
+        assertEquals("the last one holds only a newer version of the app, on its way to Android", listOf("files-path:trips/", "files-path:films/", "cache-path:updates/"), open)
         assertEquals(File(context.filesDir, "trips"), TripStore.realFolder(context))
         assertEquals(File(context.filesDir, "demo"), TripStore.demoFolder(context))
     }
@@ -127,6 +129,19 @@ class FilesTest {
         assertTrue(UploadJob.mayUse(wifiOnly = true, isWifi = true))
         assertFalse(UploadJob.mayUse(wifiOnly = true, isWifi = false))
         assertTrue(UploadJob.mayUse(wifiOnly = false, isWifi = false))
+    }
+
+    /** A hotspot is Wi-Fi that Android calls metered. The answer of the analysis must come there too, but not over mobile data. */
+    @Test fun theAnswerIsFetchedOnAnyWifiAndAHotspotToo() {
+        val app = RuntimeEnvironment.getApplication()
+        val jobs = app.getSystemService(JobScheduler::class.java)
+        UploadJob.lookLater(app, wifiOnly = true, left = 3)
+        val asked = jobs.getPendingJob(UploadJob.LOOK)!!.requiredNetwork!!
+        assertTrue(asked.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+        assertFalse(asked.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        UploadJob.lookLater(app, wifiOnly = false, left = 3)
+        val any = jobs.getPendingJob(UploadJob.LOOK)!!.requiredNetwork!!
+        assertFalse(any.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
     }
 
     @Test fun sendingIsOffAndWifiOnlyFromTheStart() {

@@ -55,7 +55,7 @@ object Graphs {
 
     /** For a finished trip: what the Readings page draws, and what else has a dial or is always worth a look back. */
     fun ofTrip(guide: CarGuide): List<Graph> =
-        guide.graphs + listOfNotNull(SLIP.takeIf { Show.CONVERTER_SLIP in guide.dials }, VOLTS).filter { more -> guide.graphs.none { it.title == more.title } }
+        guide.graphs + listOfNotNull(SLIP.takeIf { guide.shows(Show.CONVERTER_SLIP) }, VOLTS).filter { more -> guide.graphs.none { it.title == more.title } }
 }
 
 /** The last minutes of the graphs, kept while the trip is recorded and shown until the next one starts. Written by the engine thread. */

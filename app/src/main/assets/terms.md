@@ -1,18 +1,25 @@
 # EDGE-OBD cloud: what you say yes to
 
-Version 1, 24 December 2026. The cloud is run by **Revapple Labs**, the owner of EDGE-OBD ("we"). The [terms of use](TERMS_OF_USE.md) and [privacy](PRIVACY.md) apply as well.
+Version 2, 27 December 2026. The cloud is run by **Revapple Labs**, the owner of EDGE-OBD ("we"). The [terms of use](TERMS_OF_USE.md) and [privacy](PRIVACY.md) apply as well.
 
-**Nothing leaves your phone before you say yes.** The app asks on its first screen. The switch for sharing stands on there, so that a tap on *Agree and share* is your yes. Turn the switch off first if you do not want it. The app works fully without the cloud.
+**Nothing is sent until you tap *Agree and share* on the first screen. The switch for sharing is already on there: turn it off first if you do not want to share.** Everything except the EDGE-OBD analysis works without the cloud.
 
-**Thank you to everyone who shares.** Without your drives nobody learns what a failure looks like before it happens.
+**Thank you to everyone who shares.** Your drives may help to learn what comes before a part fails. We are not there yet.
 
 ## What it is for
 
 Your drives are used to build better ways to see a failure coming, for your car and for others like it. They are not sold and not used for ads.
 
+## A model looks at them and answers
+
+- **It looks:** a model, which is a computer program that learns from drives, goes through the drives you share. So far it answers for the 2017 Ford Edge only.
+- **It answers:** what was usual on the drive and what stood out. The answer is stored under the random name of your folder, and your phone fetches it. Nothing of this runs on your phone.
+- **It learns:** your drives are used to teach this model and later ones, also for other cars like yours.
+- **It can be wrong.** It can miss a fault or see one that is not there. It is a hint where to look, never a diagnosis and never a failure date.
+
 ## What is sent
 
-One packed file for each drive:
+One packed file for each drive. **Drives that are already on the phone go too**, not only new ones. In each file:
 
 - what the car reported over time: engine speed, road speed, temperatures, pressures, fuel trims, voltages and so on
 - trouble codes and the car's own test results
@@ -26,7 +33,7 @@ One packed file for each drive:
 - the name of the adapter and details of the phone and the app's recordings folder
 - the trip's name. It gets a random one
 
-The app never reads the car's identification number, never asks for your location, and does not know your name.
+The car's identification number is not in a drive. The app reads it only to find out which car this is, uses a part of it on the phone and drops it at once. It is never saved, shown or sent: [privacy](PRIVACY.md). The app never asks for your location and does not know your name.
 
 ## What "anonymized" means here, honestly
 
@@ -43,14 +50,14 @@ The law in some countries calls this "pseudonymous", not "anonymous", and treats
 
 ## Where it is kept
 
-- It passes through a small program at Cloudflare and is stored in a private repository at GitHub. Both companies carry the data for us under their own rules. Like any website, they see your internet address while you are connected. We do not store it.
+- It passes through a small program at Cloudflare and is stored in a private folder (a "repository") at GitHub. The model that answers runs on GitHub's computers too. Both companies carry the data for us under their own rules. Like any website, they see your internet address while you are connected. We do not store it.
 - Every phone has its own folder. The key to it is made on your phone and kept there encrypted. We store only a fingerprint of it, so we cannot give you a lost key again.
 - People who run EDGE-OBD can read the drives. Other users cannot.
 
 ## Your say
 
 - **Stop** at any time in Settings. Nothing more is sent.
-- **Delete** a drive, or all of them, from the cloud in the app. It is gone from your folder at once. The history of the repository keeps an old copy until EDGE-OBD clears that history.
+- **Delete** a drive, or all of them, from the cloud in the app. It is gone from your folder at once. An old copy stays in the storage history until we clear it, and what a model has learned from it stays. An answer that was already written can stay until the next one replaces it.
 - **Take it with you**: the drives in your folder can be opened on another phone with your key.
 - Without your key we cannot tell which folder is yours. Delete before you remove the app, or write the key down.
 
@@ -72,4 +79,4 @@ A new version asks you again. Until you say yes to it, nothing is sent.
 
 EDGE-OBD is free and comes as it is, without warranty. It may miss a failure or warn without reason. The cloud may be slow, full or switched off. Keep driving with your own eyes and ears, and let a mechanic look at anything that worries you.
 
-Questions: open an issue at https://github.com/edge-obd/app/issues. Never put your key, plate or identification number there.
+Questions: write to us at https://github.com/edge-obd/app/issues. That page is public. Never put your key, plate or identification number there.

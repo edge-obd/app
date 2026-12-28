@@ -21,20 +21,60 @@ fun createEngine(
     opener: LinkOpener,
     settings: EngineSettings,
     onState: (LiveState) -> Unit,
-): DriveEngine = Engine(folder, opener, settings, onState, RealPace(), Storage())
+): DriveEngine = Engine(folder, opener, settings, onState, paceFor(opener), Storage())
+
+/** Only the opener of the simulated car carries another speed, so nothing can ever ask a real car faster by it. */
+internal fun paceFor(opener: LinkOpener) = RealPace((opener as? SimulatedOpener)?.speed ?: 1.0)
 
 /** Finishes trips that were cut short. Not while an engine is using this folder. */
 fun recoverTrips(folder: File) = recoverPartials(folder, Storage())
 
-private const val LOGGER = "android 0.10.0"
+private const val LOGGER = "android 0.10.1"
 private const val MIN_ROW_S = .04
 private const val GAP_ROW_S = 1.0
 private const val SHOW_S = .25 // The screen gets at most 4 updates a second.
 private const val SYNC_S = 5.0
 private const val FORD_PER_ROW = 3
+/**
+ * Seconds a reading stays on the screen without a new one, from how long the last one took to come round. MEASURED on
+ * 2026-12-27: asked less, the outside air pressure came every 84 to 88 s instead of 30, was dropped after 75, and boost with it.
+ * Over Bluetooth a whole round took two minutes and more. What is asked for every 10 s or less often changes slowly, so it may wait longer.
+ */
+internal fun keptFor(waited: Double, interval: Double): Double = 2.5 * maxOf(minOf(waited, if (interval < 10) maxOf(10.0, 2 * interval) else 4 * interval), interval, .4)
+
+private const val LIGHT_ROW_S = .7 // Between two rows when the car is asked less.
+private const val LIGHT_PER_ROW = 2
+private const val LIGHT_MOST = 7.5 // Never more requests a second than this, however quick the adapter is.
+private const val LIGHT_REST = .25 // Rest after a row, as a part of the time it took. Slow answers, from the car or the adapter, so mean fewer requests.
+private const val CALM = .1 // Below this stir nothing on the dials moves much: longer rows and a longer rest.
+private const val CALM_ROW_S = 1.2
+private const val CALM_REST = .8
+private const val CALM_AFTER_S = 60.0 // Not before everything had its first turn.
+private const val HURRY = .6 // From this stir on boost comes in every row, and the others share what is left.
+private const val HURRY_BOOST_S = .55
+private const val HURRY_SLOW_S = .9
+private const val AGAIN_S = 3.0
+private const val AGAIN_LATE = 2.0
+private const val SILENT_S = 8.0
 private const val EMPTY_LIMIT = 10
+private const val RECALL_MOST = 20 // After so many trips everything is asked anew: the car or the app may have learned something.
+private const val RECALL_ROWS = 60 // So many rows show that a trip works.
+private const val NEVER = 4
+private val SAME = listOf("adapter", "air", "offers", "wanted", "asked", "own", "cylinders")
+private const val LAMP_AFTER_S = 30.0
+private const val LAMP_EVERY_S = 120.0
+private const val SLOW_ROW_S = .6 // What a row takes over Bluetooth, on average. Over the cable it is about half of that.
+private const val SLOW_ROOM = .16 // Requests a second for the readings that explain a trouble code.
+private const val QUICK_ROOM = .35
+private const val STOOD_S = 4.0 // The recording pauses while codes are read, so only at a real stop.
 private const val BATTERY_AFTER_S = 20.0 // Into the trip, and only while the car stands.
 private const val ENGINE_OFF = "engine off"
+
+/** What the car says without a list: the engine light, and how many codes are stored. */
+internal data class Lamp(val on: Boolean, val count: Int)
+
+/** What stays of an earlier reading of the codes on the same trip. */
+private val EARLIER = listOf("t", "lamp", "announced", "stored", "pending", "permanent", "clearedKm", "warmUps")
 
 /** Measured by the adapter at the plug, for cars whose engine computer does not tell its voltage. */
 internal val PLUG_VOLTS = Sensor("ATRV", "VBAT (V)", "Voltage at the plug", 5.0, false)
@@ -64,8 +104,11 @@ internal class Engine(
     internal var chargeMisses = 0
         private set
 
-    private val car = settings.car
-    private var way = 0 // The connection that worked last, so a car with an unknown one is searched only once.
+    /** The profile in use. With [EngineSettings.readType] the car itself may name another one, before the trip begins. */
+    private var car = settings.car
+    private var known: FoundCar? = null // What the car told last. It stays when a later trip gets no answer.
+    private var stranger = false // It told, but it is not in the table.
+    private val ways = HashMap<String, Int>() // The connection that worked last for each profile, so a car with an unknown one is searched only once.
     @Volatile private var codesWanted = false
 
     override fun stop() = pace.stop()
@@ -166,7 +209,7 @@ internal class Engine(
                 show(
                     live.copy(
                         phase = Phase.NO_ADAPTER,
-                        message = if (absent) "Plug the OBDLink into the phone." else if (e is LinkProblem) e.message.orEmpty() else "Adapter or storage problem: ${e.message}",
+                        message = if (absent) "No adapter. Plug it in, or pick a Bluetooth one in Settings." else if (e is LinkProblem) e.message.orEmpty() else "Adapter or storage problem: ${e.message}",
                         volts = null,
                         latest = emptyMap(),
                         tripId = null,
@@ -194,15 +237,119 @@ internal class Engine(
             return codesFailed("The car did not answer. Key on, then try again.")
         }
         if (codes == TroubleCodes()) return codesFailed("The car gave no readable answer. Try again.")
+        told(codes)
         // The codes are shown and kept at once. Should the cable come out during the rest, they are not lost.
         val at = pace.utcMillis()
         show(live.copy(codes = CodeState(true, codes, at)))
+        keepEarlier()
         keep(codes)
         val all = adapter.readMore(codes)
         codesWanted = false
         show(live.copy(codes = CodeState(false, all, at)))
         keep(all)
     }
+
+    /** Without being asked, after news from [lampNow]. Nobody waits for it, so trouble is not told. */
+    private fun codesAlone(adapter: Adapter) {
+        codesTries--
+        codesDue = pace.now() + 60
+        val codes = try {
+            adapter.readCodes()
+        } catch (e: AdapterError) {
+            return
+        }
+        if (codes.stored == null && codes.pending == null) return
+        show(live.copy(codes = CodeState(false, codes, pace.utcMillis(), short = true)))
+        keepEarlier()
+        keep(codes)
+        told(codes)
+    }
+
+    /** Has a code appeared? It counts only when the answer comes twice the same: a wrong letter would be news too. */
+    private fun lampNow(adapter: Adapter) {
+        lampDue = pace.now() + LAMP_EVERY_S
+        fun ask() = try { adapter.readLamp() } catch (e: AdapterError) { null }
+        val now = ask() ?: return
+        val known = lampKnown ?: lastLamp()
+        if (now != known && ask() != now) return
+        codesNews = now.on && known?.on != true || now.count > (known?.count ?: 0)
+        // News counts as known only once its codes are read, or an engine switched off before that would swallow it.
+        if (codesNews) lampKnown = known else keepLamp(now)
+    }
+
+    private fun told(codes: TroubleCodes) {
+        codesNews = false
+        look(codes.stored.orEmpty() + codes.pending.orEmpty())
+        if (codes.lamp != null && codes.announced != null) keepLamp(Lamp(codes.lamp, codes.announced))
+    }
+
+    /** From now on the readings that explain these codes come first. */
+    private fun look(codes: List<String>) {
+        knownCodes = codes.distinct()
+        val now = Fault.all(codes)
+        if (now == faults) return
+        faults = now
+        synchronized(lock) { if (trip != null) keep("watched", watchedNow()) }
+    }
+
+    private fun watchedNow() = linkedMapOf<String, Any?>("codes" to knownCodes.orEmpty(), "about" to faults.map { it.name.lowercase() })
+
+    private fun lastCodes(): List<String> = lastInfos().firstNotNullOfOrNull { info ->
+        val lamp = info["lamp"] as? Map<*, *>
+        val codes = info["codes"] as? Map<*, *>
+        fun list(name: String) = (codes?.get(name) as? List<*>)?.map { it.toString() }
+        // A later trip that says nothing is stored any more ends it.
+        if (codes != null) list("stored").orEmpty() + list("pending").orEmpty() else if (lamp?.get("on") == false && (lamp["count"] as? Number)?.toInt() == 0) emptyList() else null
+    }.orEmpty()
+
+    private fun lastInfos() = folder.listFiles().orEmpty().filter { it.name.startsWith("${car.filePrefix}_USB_") && it.name.endsWith(".json") }
+        .sortedByDescending { it.name }.take(30).asSequence().map(::readJson)
+
+    private fun keepLamp(lamp: Lamp) {
+        if (!lamp.on && lamp.count == 0 && lampKnown?.let { it.on || it.count > 0 } == true) look(emptyList())
+        lampKnown = lamp
+        synchronized(lock) {
+            val kept = trip?.get("lamp") as? Map<*, *>
+            if (kept == null || kept["on"] != lamp.on || kept["count"] != lamp.count) keep("lamp", linkedMapOf("t" to rounded(pace.now() - began, 2), "on" to lamp.on, "count" to lamp.count))
+        }
+    }
+
+    /** What the last trips of this car knew, after the app was started anew. */
+    private fun lastLamp(): Lamp? = lastInfos().firstNotNullOfOrNull { info ->
+        fun of(name: String, on: String, count: String) = (info[name] as? Map<*, *>)?.let { kept -> (kept[on] as? Boolean)?.let { lit -> (kept[count] as? Number)?.let { Lamp(lit, it.toInt()) } } }
+        of("lamp", "on", "count") ?: of("codes", "lamp", "announced")
+    }
+
+    /** An earlier reading on the same trip stays too, in short: a code can be gone by now. */
+    private fun keepEarlier() = synchronized(lock) {
+        val last = trip?.get("codes") as? Map<*, *>
+        earlierCodes = if (last == null) emptyList() else (earlierCodes + EARLIER.associateWith { last[it] }).takeLast(20)
+    }
+
+    /** How to ask this car, from the newest trip that knew. A trip that only tried an old answer and ended early makes it void. */
+    private fun lastLearned(): Map<*, *>? = lastInfos().mapNotNull { it["learned"] }.firstOrNull() as? Map<*, *>
+
+    private fun sure(kept: Map<*, *>) = kept["sure"] == true && (kept["uses"] as? Number)?.toInt()?.let { it < RECALL_MOST } == true
+
+    /** The same readings answered, in the same groups. Which of two equally quick ways asks for a group may differ. */
+    private fun sameAnswers(one: Map<*, *>, other: Map<*, *>): Boolean {
+        fun groups(of: Map<*, *>) = (of["groups"] as? List<*>)?.map { group -> (group as? Map<*, *>)?.let { it["keys"] to (it["ask"] == null) } }
+        return SAME.all { one[it] == other[it] } && groups(one) == groups(other)
+    }
+
+    private var doubt = false
+    private var trying = false
+    private var learnedNow: (() -> Map<String, Any?>?)? = null
+
+    private var lampKnown: Lamp? = null
+    private var lampDue = 0.0
+    private var codesNews = false
+    private var codesOf: CarProfile? = null // The car that all of this is about.
+    private var knownCodes: List<String>? = null // Null until the last trips were looked at.
+    private var faults: List<Fault> = emptyList()
+    private var codesTries = 0
+    private var codesDue = 0.0
+    private var earlierCodes: List<Map<String, Any?>> = emptyList() // Guarded by lock.
 
     private var batteryTries = 0
     private var batteryDue = 0.0
@@ -214,19 +361,22 @@ internal class Engine(
         val battery = adapter.readBattery() ?: return
         batteryTries = 0
         keep("battery", linkedMapOf("t" to rounded(pace.now() - began, 2), "days" to battery.days, "charge" to battery.chargePercent))
+        battery.chargePercent?.let { show(live.copy(charge = it)) }
     }
 
     private fun keep(codes: TroubleCodes) {
         synchronized(lock) {
             trip ?: return
-            keep("codes", linkedMapOf<String, Any?>(
+            val all = linkedMapOf<String, Any?>(
                 "t" to rounded(pace.now() - began, 2), "lamp" to codes.lamp, "announced" to codes.announced,
                 "stored" to codes.stored, "pending" to codes.pending, "permanent" to codes.permanent, "clearedKm" to codes.clearedKm,
                 "lampKm" to codes.lampKm, "warmUps" to codes.warmUps, "checks" to codes.checks,
                 "freeze" to codes.freeze?.let { linkedMapOf("code" to it.code, "values" to it.values, "unread" to it.unread) },
                 // Raw numbers, six per result: monitor, test, unit, value, lowest, highest allowed.
                 "tests" to codes.tests?.let { all -> linkedMapOf("results" to all.results.map { listOf(it.monitor, it.test, it.unit, it.value, it.low, it.high) }, "unread" to all.unread) },
-            ))
+            )
+            if (earlierCodes.isNotEmpty()) all["before"] = earlierCodes
+            keep("codes", all)
         }
     }
 
@@ -253,46 +403,112 @@ internal class Engine(
 
     /** One trip. True when it ended because the engine stayed off. */
     internal fun record(): Boolean {
-        show(live.copy(phase = Phase.CONNECTING, message = "Asking the car which sensors it has."))
-        val ended = openAdapter(opener, pace, car, way).use { adapter ->
-            try { recordWith(adapter) } finally { adapter.foundWay?.let { way = it } }
-        }
+        car = best()
+        // While the car is asked what it is, the screen stays with what it was last time.
+        show(live.copy(phase = Phase.CONNECTING, message = "Asking the car which sensors it has.", car = live.car ?: car))
+        val ended = connected { adapter ->
+            if (settings.readType) askType(adapter)
+            // Another profile has another list of requests, and an adapter keeps to one.
+            if (adapter.car === car) recordWith(adapter) else null
+        } ?: connected(this::recordWith)
         // Key is on but the engine has stopped. Leave the car alone until something changes.
         if (ended == ENGINE_OFF) show(live.copy(message = "Engine off. Trip saved."))
         return ended == ENGINE_OFF
     }
 
-    private fun recordWith(adapter: Adapter): String {
-        adapter.configure()
-        adapter.timeoutMs = 3000
-        val keys = adapter.supported()
-        if (keys.isEmpty()) {
-            throw AdapterError(
-                "No supported PCM readings. Check ignition and HS-CAN switch. " +
-                    "If another scan app was used, unplug the adapter, then reconnect it.",
-            )
+    /** Opens the adapter for the profile in use and sets it up. */
+    private fun <T> connected(work: (Adapter) -> T): T {
+        val asked = car
+        return openAdapter(opener, pace, asked, ways[asked.id] ?: 0).use { adapter ->
+            try {
+                adapter.configure()
+                adapter.timeoutMs = 3000
+                work(adapter)
+            } finally {
+                adapter.foundWay?.let { ways[asked.id] = it }
+            }
         }
+    }
+
+    /**
+     * Asks the car what it is and changes [car] to that. Without a usable answer the recording goes on all the same, with what the car
+     * told before, or else with the one chosen. The number is not kept: only the profile, the model and the year leave this function.
+     */
+    private fun askType(adapter: Adapter) {
+        if (adapter.readPage(PAGES[0]) == null) throw silentCar() // Finds the connection first. A car that does not answer this cannot be recorded either.
+        val number = adapter.readNumber()
+        if (pace.stopped) return
+        // A whole number that is not in the table is that of some other car, also than the one that told before.
+        if (number != null) {
+            known = CarType.find(number)
+            stranger = known == null
+        }
+        car = best()
+        show(live.copy(car = car, foundName = known?.name, typeUnknown = known == null))
+    }
+
+    /** What the car told, or the profile the owner chose. An EcoBoost is in the table, so a stranger is none. */
+    private fun best(): CarProfile = known?.car ?: if (stranger && settings.car.ecoBoost) Cars.ANY else settings.car
+
+    private fun silentCar() = AdapterError(
+        "No supported PCM readings. Check ignition and HS-CAN switch. " +
+            "If another scan app was used, unplug the adapter, then reconnect it.",
+    )
+
+    private fun recordWith(adapter: Adapter): String {
+        val keys = adapter.supported()
+        if (keys.isEmpty()) throw silentCar()
         adapter.timeoutMs = 1500
-        val groups = adapter.plan(keys)
+        val kept = if (settings.recall && !doubt) lastLearned() else null
+        val learned = kept?.takeIf { sure(it) }?.let { adapter.recall(it, keys) }
+        doubt = learned != null // Until this trip has shown that it works.
+        val groups = learned?.groups ?: adapter.plan(keys)
         val lead = groups.firstOrNull() ?: throw AdapterError("The car lists sensors but answers none of them.")
         chargeMisses = 0 // It is awake. A bad connection from here on is no reason to stay away for long.
-        val ford = if (settings.fordReads && car.hasOwn) adapter.fordSupported() else emptyList<String>()
+        if (codesOf !== car) { // Another car: what the last one had is not its own.
+            codesOf = car
+            lampKnown = null
+            knownCodes = null
+            codesNews = false
+        }
+        faults = Fault.all(knownCodes ?: lastCodes().also { knownCodes = it })
+        val watched = watched(faults)
+        val wanted = if (settings.fordReads && car.hasOwn) car.own.keys.filter { !settings.light || it in LIGHT || it in watched } else emptyList()
+        val ford = if (wanted.isEmpty()) wanted
+        else if (learned == null) adapter.fordSupported(wanted.toSet())
+        else (learned.own + adapter.fordSupported((wanted - learned.asked.toSet()).toSet())).toSet().let { has -> wanted.filter { it in has } }
 
-        val faster = if (ford.isNotEmpty()) adapter.tryFaster(ford) else null
+        val cylinders = if (settings.fordReads) learned?.cylinders ?: adapter.misfiresSupported() else emptyList()
 
-        val fordSensors = ford.flatMap { car.columns(it, 0.0) }
+        val faster = if (ford.isNotEmpty() && learned == null) adapter.tryFaster(ford) else null
+        val asked = if (learned == null) wanted else (learned.asked + wanted).distinct()
+        val own = if (learned == null) ford else (learned.own + ford).distinct()
+        learnedNow = if (!settings.recall) null else { ->
+            adapter.learnedNow(keys, groups, asked, own, if (settings.fordReads) cylinders else null, learned?.uses ?: 0)?.let { now ->
+                // Complete, or the same found twice: a reading that was only missed once must not stay away for good.
+                val whole = groups.all { it.command != null } && own.size == asked.size
+                now + ("sure" to (whole || learned != null || kept != null && sameAnswers(kept, now)))
+            }
+        }
+        // Stands until this trip has shown that it works. A start that fails so leads to asking everything anew.
+        trying = learned != null
+
+        fun calm(key: String) = if (settings.light) LIGHT[key] ?: watched[key]?.let { maxOf(it, car.own.getValue(key).interval) } else null
+        val fordSensors = ford.flatMap { key -> car.columns(key, 0.0).map { it.copy(intervalSeconds = calm(key) ?: it.intervalSeconds) } }
         val fordHeaders = fordSensors.map { it.header }.toSet()
         // When both sources have a reading, the Ford one is kept.
         val sensors = groups.flatMap { group -> group.keys.flatMap { car.columns(it, group.interval) } }
-            .filter { it.header !in fordHeaders } + fordSensors + listOfNotNull(PLUG_VOLTS.takeIf { car.plugVolts })
-        val slower = groups.drop(1).map { group -> Slower(group.interval, keys = group.keys) { adapter.readGroup(group) } }
+            .filter { it.header !in fordHeaders } + fordSensors + cylinders.map(car.cylinderMisfires::getValue) + listOfNotNull(PLUG_VOLTS.takeIf { car.plugVolts })
+        val slower = groups.drop(1).map { group -> Slower(group.interval, keys = group.keys, need = if (settings.light) Need.of(group.keys, group.interval) else null) { adapter.readGroup(group) } }
         val slowKeys = slower.flatMap { it.keys } + ford
         val fordSlower = ford.map { key ->
             val spec = car.own.getValue(key)
-            Slower(spec.interval, spec.hard, listOf(key), spec.beside?.takeIf { it in slowKeys }) {
+            Slower(calm(key) ?: spec.interval, calm(key) ?: spec.hard, listOf(key), spec.beside?.takeIf { it in slowKeys }, if (settings.light && spec.beside !in slowKeys) Need.of(listOf(key), calm(key) ?: spec.interval) else null) {
                 val value = adapter.readFord(key)
                 if (value == null) emptyMap() else mapOf(key to value)
             }
+        } + cylinders.map { request ->
+            Slower(car.cylinderMisfires.getValue(request).intervalSeconds, keys = listOf(request)) { adapter.readMisfires(request)?.let { mapOf(request to it) } ?: emptyMap() }
         } + listOfNotNull(PLUG_VOLTS.takeIf { car.plugVolts }).map { sensor ->
             Slower(sensor.intervalSeconds) { adapter.voltage()?.let { mapOf(sensor.id to it) } ?: emptyMap() }
         }
@@ -315,22 +531,28 @@ internal class Engine(
                 "sensors" to sensors.map { sensor ->
                     describe(sensor).apply {
                         val spec = car.own[sensor.id] ?: return@apply
-                        if (spec.hard != spec.interval) put("every_hard", spec.hard)
+                        if (!settings.light && spec.hard != spec.interval) put("every_hard", spec.hard)
                         spec.beside?.takeIf { it in slowKeys }?.let { put("beside", it) }
                     }
                 },
                 "marks" to newMarks,
             )
             faster?.let { info["faster"] = it }
+            if (settings.light) info["light"] = true
+            if (trying) info["learned"] = "tried"
+            if (faults.isNotEmpty()) info["watched"] = watchedNow()
             batteryTries = if (settings.fordReads && car.hasBattery) 2 else 0
             batteryDue = start + BATTERY_AFTER_S
+            lampDue = if (settings.codesOnNews) start + LAMP_AFTER_S else Double.MAX_VALUE
+            codesTries = 3
+            codesDue = start
             writeJson(jsonFile(info), info, storage)
             synchronized(lock) {
                 began = start
                 marks = newMarks
                 trip = info
             }
-            show(LiveState(Phase.RECORDING, "", live.volts, sensors, rows = 0, seconds = 0.0, tripId = id, codes = live.codes))
+            show(LiveState(Phase.RECORDING, "", live.volts, sensors, rows = 0, seconds = 0.0, tripId = id, codes = live.codes, charge = live.charge, car = car, foundName = live.foundName, typeUnknown = live.typeUnknown))
             var ended = "stopped"
             try {
                 ended = loop(adapter, lead, slower, fordSlower, sensors.map { it.id }, stream, start)
@@ -362,17 +584,61 @@ internal class Engine(
         val hard: Double = interval,
         val keys: List<String> = emptyList(),
         val beside: String? = null,
+        /** Set when the car is asked less. What belongs beside another reading comes with that one. */
+        val need: Need? = null,
         val read: () -> Map<String, Double>,
     ) {
         private var asked: Double? = null
+        val misfires = keys.any { it == "220345" || it in CYLINDER_MISFIRES }
 
         /** 1 and more: it is time. How late it is for its own pace, so that the quick ones stay quick and the slow ones get their turn. */
-        fun late(now: Double, working: Boolean): Double {
-            val every = if (working) hard else interval
-            return (asked?.let { now - it } ?: 1e6) / every
+        fun late(now: Double, working: Boolean, stir: Double = 0.0): Double {
+            if (dead) return 0.0
+            val usual = if (working) hard else interval
+            val every = quick?.let { minOf(it, usual) } ?: usual
+            val waited = now - (asked ?: return 1e6)
+            if (guest) return maxOf(waited / (wanted ?: (interval * Need.LATEST)), if (again?.let { now >= it } == true) AGAIN_LATE else 0.0)
+            // Boost and slip while the engine works hard, and whatever explains what happens now: never less often than the usual time.
+            val due = (if (need == null) waited / every else maxOf(need.due(waited, stir), if (working && need.first || quick != null) waited / every else 0.0)).let { due -> wanted?.let { maxOf(due, waited / it) } ?: due }
+            return if (again?.let { now >= it } == true) maxOf(due, AGAIN_LATE) else due
         }
 
-        fun ask(now: Double) { asked = now }
+        fun ask(now: Double) { asked = now; again = null }
+
+        private var again: Double? = null
+        private var failures = 0
+
+        /** An answer that was lost once is asked for again soon. One that fails twice in a row waits for its usual time. */
+        fun lost(now: Double) {
+            if (++failures == 1) again = now + AGAIN_S
+            if (!answered && failures >= NEVER) dead = mayDie
+        }
+
+        fun came() { failures = 0; answered = true }
+
+        private var answered = false
+
+        /** Only for what was taken over from an earlier trip: it never answered on this one. */
+        var mayDie = false
+        var dead = false
+            private set
+
+        /** Nothing was heard for long: the last answer is no longer shown, and it is asked for as if it never was. */
+        fun forget() { reading = null; asked = null; again = null; failures = 0 }
+
+        fun waited(now: Double): Double = asked?.let { now - it } ?: 1e6
+
+        /** Set while something happens that this reading explains, see [Focus]. */
+        var quick: Double? = null
+
+        /** Set while a trouble code is there that this reading explains, see [Fault]. */
+        var wanted: Double? = null
+
+        /** Only on the list because of a trouble code. */
+        var guest = false
+
+        /** What it costs to read this every [seconds] instead of as usual, in requests a second. The count of one cylinder takes as long as some others. */
+        fun extra(seconds: Double) = (if (keys.any { it in CYLINDER_MISFIRES }) 2.5 else 1.0) * maxOf(0.0, 1 / seconds - if (guest) 0.0 else 1 / (interval * if (need == null) 1.0 else Need.LATEST))
 
         var seen = 0.0
         var lifetime = 0.0
@@ -380,13 +646,29 @@ internal class Engine(
     }
 
     /** What this row reads after the first group: one slower group and about [FORD_PER_ROW] others, each with what belongs beside it. */
-    private fun turn(slower: List<Slower>, ford: List<Slower>, now: Double, working: Boolean): List<Slower> {
+    private fun turn(slower: List<Slower>, ford: List<Slower>, now: Double, working: Boolean, stir: Double, wide: Boolean): List<Slower> {
         val chosen = ArrayList<Slower>()
         fun take(item: Slower) {
             chosen.add(item)
             for (other in ford) if (other.beside in item.keys && other !in chosen && other.late(now, working) >= 1) take(other)
         }
-        fun waiting(items: List<Slower>) = items.filter { it.beside == null && it.late(now, working) >= 1 }.sortedByDescending { it.late(now, working) }
+        fun waiting(items: List<Slower>) = items.filter { it.beside == null && it.late(now, working, stir) >= 1 }.sortedByDescending { it.late(now, working, stir) }
+        if (settings.light) {
+            // Boost changes within a second and is what the driver looks at then. Short rows: boost in each, one other in every second.
+            val boost = if (stir >= HURRY) ford.firstOrNull { "22033E" in it.keys } else null
+            if (boost != null) {
+                // The other one goes first: a slow adapter cuts the end of a row off. Misfires do not wait for the second row.
+                val others = waiting(slower + ford).filter { it !== boost }
+                val one = others.firstOrNull { it.misfires } ?: others.firstOrNull().takeIf { wide }
+                one?.let(::take)
+                if (boost.waited(now) >= HURRY_BOOST_S && boost !in chosen) take(boost)
+                if (wide) others.firstOrNull { it !== one && it !in chosen }?.let(::take) // Only when there is time left.
+                return chosen
+            }
+            // The latest first, whatever it is: a slow adapter cuts the row short, and the end of the list would never get its turn.
+            for (item in waiting(slower + ford).take(if (ford.any { it.quick != null }) LIGHT_PER_ROW + 2 else LIGHT_PER_ROW + 1)) if (item !in chosen) take(item)
+            return chosen
+        }
         waiting(slower).firstOrNull()?.let(::take)
         val before = chosen.size
         for (item in waiting(ford)) if (chosen.size - before < FORD_PER_ROW) take(item)
@@ -409,10 +691,34 @@ internal class Engine(
         var offSince: Double? = null
         var syncedAt = start
         var shownAt = start
+        var heardAt = start
         val effort = Effort()
+        val focus = if (settings.light) Focus() else null
+        val stir = Stir()
+        var wide = false
+        var took = 0.0
         val readAt = HashMap<String, Double>()
+        var stoodSince: Double? = null
+        if (settings.light) for (item in ford) item.guest = item.keys.isNotEmpty() && item.keys.none { it in LIGHT || it in CYLINDER_MISFIRES }
+        for (item in slower + ford) item.mayDie = trying
+        var gone = 0
+        var watching: List<Fault>? = null
+        var spare = QUICK_ROOM
+        var pacing = 0.0
         while (!pace.stopped) {
             codesNow(adapter)
+            // What a trouble code adds may only cost so much, or the dials would wait. A slow adapter has room for less.
+            pacing += .05 * (took - pacing)
+            val room = if (pacing > SLOW_ROW_S) SLOW_ROOM else if (pacing < SLOW_ROW_S * .8) QUICK_ROOM else spare
+            if (watching != faults || room != spare) {
+                watching = faults
+                spare = room
+                val every = watched(faults)
+                val asked = (slower + ford).associateWith { item -> item.keys.mapNotNull { every[it] }.minOrNull() }
+                var patience = 1.0
+                while (patience < 10 && asked.entries.sumOf { (item, seconds) -> seconds?.let { item.extra(it * patience) } ?: 0.0 } > room) patience *= 1.1
+                for ((item, seconds) in asked) item.wanted = seconds?.let { it * patience }
+            }
             val before = pace.now()
             val values = LinkedHashMap<String, Double>()
             if (adapter.ready) {
@@ -425,13 +731,23 @@ internal class Engine(
             val now = pace.now()
             val elapsed = rounded(now - start, 3)
             var missed = values.isEmpty()
+            var requests = 1
+            var calm = false
             if (values.isNotEmpty()) {
                 var fresh = BigInteger.ZERO
                 for (id in values.keys) bit[id]?.let { fresh = fresh.setBit(it) }
                 for (id in values.keys) readAt[id] = elapsed
                 val working = effort.add(now, values["010C"], values["0104"] ?: values["0143"])
-                for (item in turn(slower, ford, now, working)) {
+                stir.add(values["010C"], values["010B"])
+                val looking = focus?.subjects.orEmpty()
+                calm = settings.light && elapsed > CALM_AFTER_S && !working && stir.now < CALM && looking.isEmpty()
+                wide = !wide || took > HURRY_SLOW_S // With a slow adapter every row has room for one other, or the rest would starve.
+                // While it misfires, that comes first.
+                for (item in turn(slower, ford, now, working, if (Focus.Subject.MISFIRE in looking) minOf(stir.now, HURRY / 2) else stir.now, wide)) {
                     if (pace.stopped || !adapter.ready) break
+                    // A slow adapter: the rest waits for the next row, so that the dials stay quick. A reading and its target stay together.
+                    if (settings.light && requests > 2 && item.beside == null && pace.now() - before > LIGHT_ROW_S) break
+                    requests++
                     item.ask(now)
                     val reading = try {
                         item.read()
@@ -439,12 +755,15 @@ internal class Engine(
                         emptyMap<String, Double>()
                     }
                     if (reading.isEmpty()) {
+                        item.lost(now)
                         missed = true // The adapter may still be busy. Get back in step before the next request.
                         break
                     }
-                    val wait = if (item.reading == null) 1.0 else minOf(10.0, now - item.seen)
+                    val waited = now - (if (item.reading == null) start else item.seen) // The first one: how long it took to get its turn.
                     item.seen = now
-                    item.lifetime = 2.5 * maxOf(wait, item.interval, .4)
+                    item.came()
+                    item.need?.read(now, reading)
+                    item.lifetime = keptFor(if (item.need == null) waited else maxOf(waited, Need.LATEST * item.interval), item.interval)
                     item.reading = reading
                     for (id in reading.keys) bit[id]?.let { fresh = fresh.setBit(it) }
                     for (id in reading.keys) readAt[id] = elapsed
@@ -454,8 +773,19 @@ internal class Engine(
                     val reading = item.reading
                     if (reading != null && now - item.seen <= item.lifetime) values.putAll(reading)
                 }
+                focus?.let {
+                    it.add(now, values)
+                    for (item in ford) item.quick = item.keys.firstNotNullOfOrNull(it::every)
+                }
                 empty = 0
+                heardAt = now
                 rows++
+                if (rows >= RECALL_ROWS && rows >= 4 * gone && learnedNow != null) {
+                    // It works. Kept for the next trip, unless something taken over never answered: then the next one asks anew.
+                    if ((slower + ford).none { it.dead }) learnedNow?.invoke()?.let { synchronized(lock) { keep("learned", it) } }
+                    learnedNow = null
+                    doubt = false
+                }
                 val cells = ids.map { id ->
                     val value = values[id]
                     if (value == null) "" else cell(id, value)
@@ -470,21 +800,31 @@ internal class Engine(
                     for (id in ids) values[id]?.let { latest[id] = it }
                     show(live.copy(message = "", volts = values["0142"] ?: values[PLUG_VOLTS.id], latest = latest, readAt = latest.keys.associateWith { readAt[it] ?: elapsed }, rows = rows, seconds = elapsed))
                 }
+                stoodSince = if (values["010D"] == 0.0) stoodSince ?: now else null
                 if (batteryTries > 0 && now >= batteryDue && !missed && adapter.ready && values["010D"] == 0.0) batteryNow(adapter)
+                else if (now >= lampDue && !missed && adapter.ready) lampNow(adapter)
+                else if (codesNews && codesTries > 0 && now >= codesDue && !missed && adapter.ready && stoodSince != null && now - stoodSince >= STOOD_S) codesAlone(adapter)
                 if (offSince != null && now - offSince > settings.engineOffMinutes * 60) return ENGINE_OFF
             } else {
                 empty++
+                gone++
                 if (rows > 0) stream.write(csvLine(listOf(numberText(elapsed)) + ids.map { "" } + "0"))
                 if (empty >= EMPTY_LIMIT) return "car went to sleep"
-                for (item in slower + ford) item.reading = null
-                show(live.copy(message = "The car is not answering.", volts = null, latest = emptyMap(), seconds = elapsed))
+                // One answer that could not be read says nothing about the other readings. After some seconds of silence they are gone.
+                if (now - heardAt > SILENT_S) {
+                    for (item in slower + ford) item.forget()
+                    show(live.copy(message = "The car is not answering.", volts = null, latest = emptyMap(), seconds = elapsed))
+                }
             }
             if (missed || !adapter.ready) adapter.recover()
             if (now - syncedAt > SYNC_S) {
                 syncedAt = now
                 storage.sync(stream.fd)
             }
-            pace.pause((if (values.isEmpty()) GAP_ROW_S else MIN_ROW_S) - (pace.now() - before))
+            val spent = pace.now() - before
+            took = spent
+            val row = if (values.isEmpty()) GAP_ROW_S else if (settings.light) maxOf(if (calm) CALM_ROW_S else LIGHT_ROW_S, requests / LIGHT_MOST, spent * (1 + if (calm) CALM_REST else LIGHT_REST)) else MIN_ROW_S
+            pace.pause(row - spent)
         }
         return "logger stopped"
     }

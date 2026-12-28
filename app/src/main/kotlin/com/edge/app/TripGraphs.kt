@@ -34,7 +34,8 @@ fun samplesOf(csv: File, car: CarProfile, graphs: List<Graph>, most: Int = MOST_
             if (!masked || fresh?.testBit(i - 1) == true) readAt[sensor.id] = time
         }
         val state = LiveState(Phase.RECORDING, sensors = sensors, latest = latest, readAt = latest.keys.associateWith { readAt[it] ?: time }, seconds = time, tripId = csv.name)
-        val drive = model.add(state, time)
+        model.add(state, time)
+        val drive = model.read // Only what was read: a gap stays a gap.
         if (samples.isNotEmpty() && time - samples.last().at < every) continue
         samples += History.Sample(time, graphs.flatMap { graph -> graph.traces.map { it.of(state, drive) } })
         if (samples.size > most) {

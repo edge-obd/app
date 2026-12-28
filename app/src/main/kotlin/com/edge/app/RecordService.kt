@@ -65,7 +65,7 @@ class RecordService : Service() {
     override fun onCreate() {
         super.onCreate()
         opener = AdapterOpener(this)
-        wakeups = Wakeups(this) { watch(woken = true) }
+        wakeups = Wakeups(this) { power -> watch(woken = !power) } // Power in the socket means that the car was switched on: no false alarm.
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Edgetastic:recording")
         wakeLock.setReferenceCounted(false)
@@ -82,7 +82,7 @@ class RecordService : Service() {
             Runner.stoppedByOwner = true
             endRest()
             stopReal()
-            if (!realRunning()) stopSelf(startId)
+            leave(startId)
             return START_NOT_STICKY
         }
         try {
@@ -103,6 +103,11 @@ class RecordService : Service() {
         }
         watch(woken = false)
         return START_STICKY // If Android kills us for memory, it may start us again. The cut trip is then recovered.
+    }
+
+    /** The recording may belong to a service before this one, which is told of its end instead of this one. Nothing would end this one then. */
+    private fun leave(startId: Int) {
+        if (realRunning()) main.postDelayed({ leave(startId) }, 1_000) else stopSelf(startId) // Does nothing when it was started again since.
     }
 
     /** Looks for the car, and records as long as its engine computer answers. Does nothing when that is going on already. */
@@ -150,12 +155,14 @@ class RecordService : Service() {
 
     /** On the engine thread, so the wake lock is taken before the processor can go to sleep. */
     internal fun onState(state: LiveState) {
+        settings.learn(state) // Here and not on a page, so that it is kept with the screen off too.
         val before = phase
         phase = state.phase
         if (state.phase == Phase.RECORDING) {
             woken = false
             idle = false
             main.removeCallbacks(letGo)
+            if (before != Phase.RECORDING && settings.autoRecord && charging()) lightUp()
         } else if (!idle) {
             idle = true
             main.postDelayed(letGo, GIVE_UP_MS)
@@ -180,6 +187,11 @@ class RecordService : Service() {
             }
         }
     }
+
+    /** The car drives and the phone hangs on its charger: the gauges come up by themselves, see [MainActivity]. */
+    @Suppress("DEPRECATION") // The newer ways need an activity, and Android lets a service open none.
+    private fun lightUp() = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "Edgetastic:gauges").acquire(3_000)
 
     /** A sleeping phone would miss the engine starting, so short stops count too. A parked car must not empty the battery. */
     internal fun stayAwake(phase: Phase, now: Long, limit: Long = WAIT_AWAKE_MS): Boolean {

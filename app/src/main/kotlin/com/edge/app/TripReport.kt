@@ -21,9 +21,11 @@ class TripReport(
     val topSpeed: Double? = null,
     /** When, and how many km/h were lost each second. */
     val hardStops: List<Pair<Double, Double>> = emptyList(),
+    /** Only for an EcoBoost. */
+    val notes: TurboNotes? = null,
 ) {
     /** With what the trouble codes say, in front. */
-    fun with(more: List<Finding>) = TripReport(more + findings, charts, km, odometerKm, values, seconds, topSpeed, hardStops)
+    fun with(more: List<Finding>) = TripReport(more + findings, charts, km, odometerKm, values, seconds, topSpeed, hardStops, notes)
 }
 
 /** A limit counts only when it was passed for this long in total, as on the Drive screen. */
@@ -136,6 +138,7 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
     val general = GeneralConditions()
     val own = if (guide.ownReadings) OwnChecks(guide) else null
     val shifts = guide.gearbox?.let { ShiftChecks(it) }
+    val turbo = if (guide.car.ecoBoost) TurboReader(guide.car.cylinders, limits.coolantCold) else null
     val timer = BoostTimer()
     val stops = HardStops()
     val hardStops = ArrayList<Pair<Double, Double>>()
@@ -192,6 +195,7 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
         general.add(step, engineOn, kmh, read("AAT (°C)"), read("BARO (kPa)"))
         own?.add(time, step, rpm, ect, kmh, ::read) { name -> place[name]?.let { fresh(cells.last(), it - 1) } ?: false }
 
+        turbo?.add(time, step, ect, kmh, ::read)
         shifts?.add(time, step, rpm, kmh, (ect ?: 0.0) >= limits.coolantCold, ::read)
 
         val outside = read("BARO (kPa)")
@@ -227,7 +231,7 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
         if (over >= COUNTS_S) Level.OVER else if (watch >= COUNTS_S) Level.WATCH else Level.NONE
 
     val findings = mutableListOf(
-        Finding("Trip", "${showTime(end)}, engine on ${showTime(running)}, ${show(distance, 1)} km, top speed ${show(speed.max)} km/h" +
+        Finding("Trip", "${showTime(end)}, engine on ${showTime(running)}, ${Units.text("km", distance, 1)}, top speed ${Units.text("km/h", speed.max)}" +
             (if (standing >= LONG_IDLE_S) ". Stood with the engine on for ${showTime(standing)}" else "") +
             (if (general.met) ". The general conditions for the car's own checks were met" else "")),
     )
@@ -235,25 +239,25 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
     findings += if (first == null) Finding("Coolant", "Not recorded.") else {
         val warm = when {
             first >= limits.coolantCold -> "Already warm at the start."
-            warmAt == null -> "Never reached ${show(limits.coolantCold)} °C."
-            else -> "Reached ${show(limits.coolantCold)} °C after ${showTime(warmAt)}."
+            warmAt == null -> "Never reached ${Units.heat(limits.coolantCold)}."
+            else -> "Reached ${Units.heat(limits.coolantCold)} after ${showTime(warmAt)}."
         }
-        val over = (if (coolantWatch > 0) " At ${show(limits.coolantWatch)} °C or more for ${showTime(coolantWatch)}." else "") +
-            (if (coolantOver > 0) " At ${show(limits.coolantOver)} °C or more for ${showTime(coolantOver)}." else "")
+        val over = (if (coolantWatch > 0) " At ${Units.heat(limits.coolantWatch)} or more for ${showTime(coolantWatch)}." else "") +
+            (if (coolantOver > 0) " At ${Units.heat(limits.coolantOver)} or more for ${showTime(coolantOver)}." else "")
         val level = hot(coolantOver, coolantWatch)
         // Long enough to get warm even in the cold, and still it did not.
         val stayedCold = warmAt == null && running >= WARM_BY_S
         val fell = cooledDown >= COUNTS_S
-        val drop = if (fell) " Fell back under ${show(limits.coolantCold)} °C while driving, for ${showTime(cooledDown)}." else ""
+        val drop = if (fell) " Fell back under ${Units.heat(limits.coolantCold)} while driving, for ${showTime(cooledDown)}." else ""
         Finding(
-            "Coolant", "Highest ${show(coolant.max)} °C. $warm$over$drop", if (level == Level.NONE && (stayedCold || fell)) Level.WATCH else level,
+            "Coolant", "Highest ${Units.heat(coolant.max)}. $warm$over$drop", if (level == Level.NONE && (stayedCold || fell)) Level.WATCH else level,
             if (level != Level.NONE) guide.partsFor(Sign.COOLANT_HOT) else if (stayedCold || fell) guide.partsFor(Sign.COOLANT_COLD) else null,
         )
     }
     if (guide.ownReadings || trans.max != null) findings += if (trans.max == null) Finding("Transmission", "Not recorded.") else Finding(
         "Transmission",
-        "Highest ${show(trans.max)} °C." + (if (transWatch > 0) " At ${show(limits.transWatch)} °C or more for ${showTime(transWatch)}." else "") +
-            (if (guide.ownReadings && (trans.max ?: 0.0) > TRANS_TESTED) " Above ${show(TRANS_TESTED)} °C is hotter than Ford's own test range. From 130 °C on, stop and let it cool." else ""),
+        "Highest ${Units.heat(trans.max)}." + (if (transWatch > 0) " At ${Units.heat(limits.transWatch)} or more for ${showTime(transWatch)}." else "") +
+            (if (guide.ownReadings && (trans.max ?: 0.0) > TRANS_TESTED) " Above ${Units.heat(TRANS_TESTED)} is hotter than Ford's own test range. From ${Units.heat(130.0)} on, stop and let it cool." else ""),
         hot(transOver, transWatch),
         if (hot(transOver, transWatch) != Level.NONE) guide.partsFor(Sign.TRANS_HOT) else null,
     )
@@ -320,6 +324,6 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
             trans.max?.takeIf { warmedUp }?.let { Metric.TRANS_TOP to it },
             misses?.let { Metric.MISSES to it },
         ).toMap() + own?.values().orEmpty(),
-        end, speed.max, hardStops,
+        end, speed.max, hardStops, turbo?.notes(),
     )
 }

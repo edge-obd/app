@@ -3,6 +3,9 @@ package com.edge.app
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,18 +34,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,8 +79,8 @@ internal enum class Screen(val label: String) {
     DRIVE("Drive"), READINGS("Readings"), TRIPS("Trips"), HEALTH("Health"), CODES("Codes"), SETTINGS("Settings")
 }
 
-/** No news from the engine for this long while recording: every value turns into a dash. */
-private const val STALE_MS = 3000L
+/** No news from the engine for this long while recording: every value turns into a dash. An adapter that has to be set up again takes some seconds. */
+private const val STALE_MS = 8000L
 
 /** The latest at most four times a second. More could not be read, and the needles need the time between to move without a hitch. */
 internal fun <T> calm(news: Flow<T>): Flow<T> = news.conflate().transform { emit(it); delay(250) }
@@ -88,7 +92,7 @@ fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions, ready: Bo
     val newest by calm.second.collectAsStateWithLifecycle(calm.first)
     // Nothing is running: show the dials of the car that is chosen.
     val chosen = AppSettings(context).car
-    val live = if (newest.running || newest.car === chosen) newest else Runner.Live(car = chosen)
+    val live = if (newest.running || newest.car === chosen) newest else Runner.Live(car = chosen, resting = newest.resting)
     val adapter by adapterStatus.collectAsStateWithLifecycle()
     val now by produceState(SystemClock.elapsedRealtime()) {
         while (true) {
@@ -98,7 +102,7 @@ fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions, ready: Bo
     }
     val age = now - live.receivedAt
     val stale = live.state.phase == Phase.RECORDING && age > STALE_MS
-    val shown = if (stale) live.copy(state = live.state.copy(latest = emptyMap()), drive = DriveView()) else live
+    val shown = if (stale) live.copy(state = live.state.copy(latest = emptyMap()), drive = if (age < Holding.STAYS_S * 1000) live.drive.aged() else DriveView(past = live.drive.past)) else live
     // Nothing to tap while moving. If the engine goes silent for long, give the buttons back.
     val moving = live.drive.moving && !live.demo && age < 15_000
     EdgeTheme {
@@ -114,6 +118,7 @@ fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions, ready: Bo
             asking = false
             if (share) thanks = agreeToCloud(context) else if (offer) settings.uploadOn = false
         }
+        if (ready && !asking) UpdateWatch(free = !thanks && quietNow(live, moving))
         if (thanks && !moving) DataDialog(ask = false) { yes ->
             thanks = false
             if (!yes) {
@@ -123,6 +128,17 @@ fun EdgeApp(adapterStatus: StateFlow<AdapterStatus>, actions: Actions, ready: Bo
             }
         }
     }
+}
+
+/** A finger that goes up or to the left asks for the next one, 1, and the other way for the one before, -1. */
+@Composable
+internal fun Modifier.slides(along: Orientation, go: (Int) -> Unit): Modifier {
+    var way by remember { mutableFloatStateOf(0f) }
+    val enough = with(LocalDensity.current) { 48.dp.toPx() }
+    return draggable(
+        rememberDraggableState { way += it }, along, onDragStarted = { way = 0f },
+        onDragStopped = { if (way < -enough) go(1) else if (way > enough) go(-1) },
+    )
 }
 
 /** The six pages beside each other, to be slid with a finger or chosen on a button. While the car moves only the dials are there. */
@@ -145,34 +161,45 @@ internal fun Pages(
         }
     }
     BackHandler(enabled = pager.targetPage != 0) { go(Screen.DRIVE) }
+    var touring by rememberSaveable { mutableStateOf(false) }
+    // A real recording took the demo's place, or it was stopped.
+    LaunchedEffect(live.demo) { if (!live.demo) touring = false }
+    if (touring && live.demo) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) { TourScreen(live.car) { touring = false } }
+        return
+    }
+    val tour = { touring = true }
+    // Only where a finger does it: on the Drive page.
+    val swipe: ((Int) -> Unit)? = if (live.scenes > 1 && pager.targetPage == 0) Runner::slide else null
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val sideways = maxWidth > maxHeight
+        val single = inOneRow(Guides.of(shown.car), maxWidth - SIDE, maxHeight)
         val pages: @Composable (Modifier) -> Unit = { modifier ->
             HorizontalPager(pager, modifier, userScrollEnabled = !moving, key = { Screen.entries[it] }) { page ->
                 // The page next to this one is already built during a slide. It must not act until it is the one in view.
                 val here by remember(page) { derivedStateOf { pager.settledPage == page } }
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide) else Modifier)) {
                     when (Screen.entries[page]) {
-                        Screen.DRIVE -> DriveScreen(shown, stale, adapter, actions, strip = !sideways)
+                        Screen.DRIVE -> DriveScreen(shown, stale, adapter, actions, strip = !sideways) { go(Screen.SETTINGS) }
                         Screen.TRIPS -> TripsScreen(live, here)
                         Screen.HEALTH -> HealthScreen(live)
                         Screen.CODES -> CodesScreen(shown, actions, here)
-                        Screen.READINGS -> ReadingsScreen(shown)
+                        Screen.READINGS -> ReadingsScreen(shown, analysisFor(shown))
                         Screen.SETTINGS -> SettingsScreen(live, adapter, actions)
                     }
                 }
             }
         }
         if (!sideways) Column(Modifier.fillMaxSize()) {
-            if (live.demo) SimulatedBanner(false)
+            if (live.demo) SimulatedBanner(false, sceneOf(live), tour, swipe)
             pages(Modifier.weight(1f).fillMaxWidth())
             if (!moving) BottomTabs(pager, go)
         } else Row(Modifier.fillMaxSize()) {
             pages(Modifier.weight(1f).fillMaxHeight())
             // The strip stands still while the pages slide.
             Column(Modifier.width(SIDE).fillMaxHeight()) {
-                if (live.demo) SimulatedBanner(true)
-                if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe)
+                if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f), !single) { go(Screen.SETTINGS) } else Spacer(Modifier.weight(1f))
                 if (!moving) SideTabs(Screen.entries[pager.targetPage], go)
             }
         }
@@ -214,17 +241,4 @@ private fun SideTabs(screen: Screen, choose: (Screen) -> Unit) {
             )
         }
     }
-}
-
-@Composable
-internal fun SimulatedBanner(narrow: Boolean) {
-    Text(
-        if (narrow) "SIMULATED\nnot your car" else "SIMULATED: not your car",
-        Modifier.fillMaxWidth().background(Ink.watch).padding(if (narrow) 2.dp else 6.dp),
-        color = Color.Black,
-        fontSize = if (narrow) 12.sp else 20.sp,
-        lineHeight = if (narrow) 14.sp else 24.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-    )
 }

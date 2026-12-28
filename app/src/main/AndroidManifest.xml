@@ -22,6 +22,8 @@
     <!-- Only for sending trips to the owner's own server or private GitHub repository, which is off until it is set up. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Only to hand a newer version of this app from the project's own page to Android, which asks the owner. A copy for a store must leave it out. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="Edgetastic"

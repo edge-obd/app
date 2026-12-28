@@ -39,10 +39,10 @@ internal class Wheel {
         private set
 
     /** 0 the old digit, 1 the new one. */
-    val turn = Glide(1f, 8.5f, 8.5f)
+    val turn = Glide(1f, 8.5f, 0f)
 
     /** 0 gone, 1 there. A place that is new or no longer needed slides in or out. */
-    val there = Glide(0f, 9f, 9f)
+    val there = Glide(0f, 9f, 0f)
 
     /** A sign or a point. Null for a digit. */
     var mark by mutableStateOf<Char?>(null)
@@ -109,9 +109,12 @@ internal class Wheels(text: String) {
 /** A new number at most this often: faster ones could not be read. The latest one always comes. */
 private const val PACE = 320_000_000L
 
-/** [text] in the lower middle of a dial, its digits rolling softly to the next number. [said] is for a screen reader. */
+/**
+ * [text] in the lower middle of a dial, its digits rolling softly to the next number. [said] is for a screen reader. [tall] is its size
+ * and [down] how far below the middle it stands, in parts of the radius.
+ */
 @Composable
-internal fun RollingNumber(text: String, said: String) {
+internal fun RollingNumber(text: String, said: String, tall: Float = if (text.length > 4) .30f else .35f, down: Float = .37f, ink: Color = Color.White) {
     val measurer = rememberTextMeasurer(16)
     val wheels = remember { Wheels(text) }
     val latest by rememberUpdatedState(text)
@@ -133,25 +136,21 @@ internal fun RollingNumber(text: String, said: String) {
             }
         }
     }
-    // Missing data is a dash at once, never an old number.
+    // Without data there is nothing at once, never an old number.
     val dash = text.takeIf { t -> t.none { it.isDigit() } }
-    val small = text.length > 4
     Spacer(Modifier.fillMaxSize().semantics { contentDescription = said }.drawWithCache {
         val radius = size.width / 2
-        val style = TextStyle(color = Color.White, fontSize = (radius * if (small) .30f else .35f).toSp(), fontWeight = FontWeight.SemiBold)
+        val style = TextStyle(color = ink, fontSize = (radius * tall).toSp(), fontWeight = FontWeight.SemiBold)
         val glyphs = "0123456789.+-".associateWith { measurer.measure(it.toString(), style) }
         val nought = glyphs.getValue('0')
         val wide = nought.size.width
         val high = nought.size.height * .10f // The owner found .13 too much and .04 too little.
-        val bottom = radius * 1.37f + nought.firstBaseline - nought.size.height / 2f
+        val bottom = radius * (1 + down) + nought.firstBaseline - nought.size.height / 2f
         onDrawBehind {
             fun put(what: TextLayoutResult, x: Float, up: Float = 0f, strength: Float = 1f) {
                 if (strength > .01f) drawText(what, topLeft = Offset(x, bottom - what.firstBaseline - up), alpha = strength.coerceIn(0f, 1f))
             }
             if (dash != null || wheels.plain != null) {
-                val line = glyphs.getValue('-')
-                put(line, radius - line.size.width)
-                put(line, radius)
                 return@onDrawBehind
             }
             fun width(wheel: Wheel) = wheel.there.at * (wheel.mark?.let { glyphs[it]?.size?.width } ?: wide)

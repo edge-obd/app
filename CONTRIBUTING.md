@@ -2,9 +2,9 @@
 
 The most useful things now:
 
-1. **Try it on a car** and say what happened: car, adapter, phone, app version, what was read, what was not. First time: parked, key on, engine off. Never on an electric Smart.
-2. **A repair story** with readings from before and after. An issue is enough.
-3. **Code**, best after an issue that says what you want to do. How it is put together, and how to add a car: [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+1. **Try it on a car** ([get the app](docs/INSTALL.md)) and [tell us how it reads](https://github.com/edge-obd/app/issues/new?template=how-it-reads.yml): car, adapter, phone, app version, what was read, what was not. Any EcoBoost is welcome, and every report helps, also when it did not work. Start with the steps for the [first time with a car](docs/USER_GUIDE.md#first-time-with-a-car). Never on an electric Smart.
+2. **A repair story** with readings from before and after. Write it at [Issues](https://github.com/edge-obd/app/issues), our public page for questions and reports.
+3. **Code**, best after a note there that says what you want to do. How it is put together, and how to add a car: [ARCHITECTURE.md](docs/ARCHITECTURE.md). With an AI assistant: [AGENTS.md](AGENTS.md).
 
 ## Never post
 

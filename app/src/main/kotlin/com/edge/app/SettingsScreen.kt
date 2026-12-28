@@ -15,10 +15,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -46,6 +50,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.edge.core.DriveLine
+import com.edge.core.CarProfile
 import com.edge.core.Cars
 import java.text.DateFormat
 import java.util.Date
@@ -58,30 +64,36 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
     val settings = remember { AppSettings(context) }
     val recording = live.running && !live.demo
     var fordReads by remember { mutableStateOf(settings.fordReads) }
+    var light by remember { mutableStateOf(settings.light) }
     var auto by remember { mutableStateOf(settings.autoRecord) }
 
     Page {
         Brand()
-        if (Cars.ALL.size > 1) CarChoice(settings, live)
-        ConnectionChoice(settings, live, actions)
+        CarChoice(settings, live, actions)
+        UnitChoice(settings)
+        ConnectionChoice(settings, live, adapter, actions)
         Card {
-            Heading(Signs.RECORD, "Recording", if (recording) "Running" else if (live.resting) "Parked, waiting for the car to drive" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", if (recording) Ink.good else Ink.cold)
+            Heading(Signs.RECORD, "Recording", if (recording) "Running" else if (live.resting) "Parked, waiting for the car to drive" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", Ink.good, off = !recording && !auto)
             if (recording) Main("Stop recording", onClick = actions::stopRecording)
             else Main("Start recording", Signs.PLAY, adapter == AdapterStatus.READY && !live.demo, onClick = actions::startRecording)
-            Choice("Record every drive by itself", "Leave the phone and the adapter in the car. After Stop it waits for your Start.", auto) {
+            Choice("Auto drive", "Starts with the engine, stops and saves 2 minutes after it. Leave the phone and the adapter in the car. After Stop it waits for your Start.", auto) {
                 auto = it
                 settings.autoRecord = it
                 if (it && !live.running) actions.startRecording()
                 if (!it && live.resting) actions.stopRecording()
             }
-            if (settings.car.hasOwn) Choice("Read the Ford-only readings", "Read only. Counts from the next start.", fordReads) {
+            if (settings.follow { car }.hasOwn) Choice("Read the Ford-only readings", "Read only. Counts from the next start.", fordReads) {
                 fordReads = it
                 settings.fordReads = it
+            }
+            Choice("Ask the car less", "Only what the gauges, Health and the analysis need. Counts from the next start.", light) {
+                light = it
+                settings.light = it
             }
         }
         DashcamSettings(settings, actions)
         Card {
-            Heading(Signs.PLAY, "Demo", "A simulated car, to try the pages") {
+            Heading(Signs.PLAY, "Demo", "A simulated car, to try the pages", Ink.good, off = !live.demo) {
                 if (live.demo) Quiet("Stop demo", onClick = actions::stopDemo) else Quiet("Start demo", enabled = !recording, onClick = actions::startDemo)
             }
         }
@@ -101,8 +113,8 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
         }
         ShareSettings(settings, actions)
         UploadSettings(settings)
+        UpdateCard(settings)
         ShareApp()
-        HelpCard()
         GuideCard()
         PapersCard()
     }
@@ -139,29 +151,82 @@ private val WHY_ENDED = mapOf(
     ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "it used too much power or processor", ApplicationExitInfo.REASON_SIGNALED to "no reason given",
 )
 
+/** Follows a saved choice, also when the engine changes it while the page is open. */
 @Composable
-private fun CarChoice(settings: AppSettings, live: Runner.Live) {
-    var car by remember { mutableStateOf(settings.car) }
+internal fun <T> AppSettings.follow(read: AppSettings.() -> T): T {
+    var now by remember(this) { mutableStateOf(read(this)) }
+    DisposableEffect(this) {
+        val stop = watch { now = read(this@follow) }
+        now = read(this@follow) // It may have changed before the watching began.
+        onDispose { stop() }
+    }
+    return now
+}
+
+/** Short enough for the list on a narrow phone. */
+internal fun CarProfile.short() = name.replace("Ford Edge 2.0L EcoBoost,", "Ford Edge 2.0L,").replace(", petrol turbo", ", turbo")
+
+/** The car says what it is, or the owner picks it. In the list the EcoBoost engines come right after the Edge, by size: the order of [Cars.ALL]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CarChoice(settings: AppSettings, live: Runner.Live, actions: Actions) {
+    val auto = settings.follow { autoCar }
+    val car = settings.follow { car }
+    val found = settings.follow { foundName }
+    val unknown = settings.follow { carUnknown }
+    val fit = settings.follow { gearsFit }
+    val free = !live.running
     Card {
-        Heading(Signs.CAR, "Car", if (live.running) "Stop recording to change it" else "Gauges and limits follow the car")
-        Pick(Cars.ALL, car, { it.name }, !live.running) {
-            car = it
-            settings.car = it
+        Heading(Signs.CAR, "Car", if (free) "Gauges and limits follow the car" else "Stop recording to change it")
+        FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Read from the car", auto) { if (free) settings.autoCar = true }
+            Chip("Pick it", !auto) { if (free && auto) settings.pick(car) }
         }
-        // The one warning on this page, as the owner asked on 2026-12-23. What is known about each car will be shared later.
-        Text("New car? First time: parked, key on, engine off. Not for electric cars.", color = Ink.watch, fontSize = 13.sp)
+        if (!auto) Pick(Cars.ALL, car, CarProfile::short, free) { settings.pick(it) }
+        else if (unknown) {
+            Text("Your car did not say what it is. Pick it here.", color = Ink.text, fontSize = 15.sp)
+            Pick(Cars.ALL, car, CarProfile::short, free) {
+                settings.pick(it)
+                if (settings.autoRecord) actions.startRecording() // It was stopped only for this.
+            }
+            if (!free && !live.demo) Quiet("Stop recording", onClick = actions::stopRecording)
+        } else if (found != null) {
+            Text("Found: $found", color = Ink.text, fontSize = 15.sp)
+            DriveLine.engine(found)?.let { Small("Engine: $it") }
+            Small("Transmission: " + (DriveLine.gearbox(found)?.let { if (fit) "$it. Its gears fit" else it } ?: "not told by this car"))
+        }
+        else Small("Asked when the next recording starts." + if (car === Cars.ANY) "" else " Until then: ${car.short()}")
+        // The one warning in the app, as the owner asked. What is known about each car will be shared later.
+        if (!car.tested) Text("This model has not been extensively tested yet. First time: parked, key on, engine off. Not for electric cars.", color = Ink.watch, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
 @Composable
-private fun ConnectionChoice(settings: AppSettings, live: Runner.Live, actions: Actions) {
+private fun UnitChoice(settings: AppSettings) = Card {
+    Heading(Signs.GAUGE, "Units", "For every page. Recordings stay as they are.")
+    Either("Temperature", "°F", "°C", Units.fahrenheit) { settings.fahrenheit = it; Units.fahrenheit = it }
+    Either("Speed and distance", "mi", "km", Units.miles == true) { settings.miles = it; Units.miles = it }
+}
+
+/** One of two. */
+@Composable
+private fun Either(title: String, one: String, other: String, first: Boolean, change: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), color = Ink.text, fontSize = 15.sp)
+        Chip(one, first, Modifier.width(64.dp)) { change(true) }
+        Chip(other, !first, Modifier.width(64.dp)) { change(false) }
+    }
+
+@Composable
+private fun ConnectionChoice(settings: AppSettings, live: Runner.Live, adapter: AdapterStatus, actions: Actions) {
     val context = LocalContext.current
     var chosen by remember { mutableStateOf(settings.bluetooth) }
     var paired by remember { mutableStateOf(BluetoothAccess.paired(context)) }
     val answer = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { paired = BluetoothAccess.paired(context) }
     val free = !live.running
+    val found = (live.running && !live.demo) || adapter == AdapterStatus.READY || adapter == AdapterStatus.NEEDS_PERMISSION
     Card {
-        Heading(Signs.PLUG, "Adapter", if (free) "Pair a Bluetooth adapter in the phone's settings first" else "Stop recording to change it") {
+        Heading(Signs.PLUG, "Adapter", if (free) "Pair a Bluetooth adapter in the phone's settings first" else "Stop recording to change it", Ink.good, off = !found) {
             if (!BluetoothAccess.allowed(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Quiet("Bluetooth", enabled = free) { answer.launch(Manifest.permission.BLUETOOTH_CONNECT) }
             else Quiet("Look again", enabled = free) { paired = BluetoothAccess.paired(context) }
         }
@@ -189,7 +254,7 @@ private fun ShareSettings(settings: AppSettings, actions: Actions) {
     var on by remember { mutableStateOf(settings.shareOn) }
     var code by remember { mutableStateOf(if (settings.shareOn) settings.shareCode else "") }
     Card {
-        Heading(Signs.LAPTOP, "Share with my laptop", "Only on Wi-Fi and while this app is open", if (on) Ink.good else Ink.cold) {
+        Heading(Signs.LAPTOP, "Share with my laptop", "Only on Wi-Fi and while this app is open", Ink.good, off = !on) {
             Switch(on, {
                 on = it
                 settings.shareOn = it
@@ -240,16 +305,33 @@ private fun UploadSettings(settings: AppSettings) {
         message = why
     }
 
-    Fold(Signs.CLOUD, "Send trips", if (!on) "Off" else when (sendTo) { SendTo.CLOUD -> if (CLOUD_ADDRESS.isEmpty()) "On, starts when the cloud opens" else "On, shared with EDGE-OBD"; SendTo.GITHUB -> "On, to GitHub"; SendTo.SERVER -> "On, to your server" }, if (on) Ink.good else Ink.cold) {
-        val turn: (Boolean) -> Unit = {
-            if (!it) off("Sending is off.")
-            else {
-                on = true
-                settings.uploadOn = true
-                settings.lastUpload = if (sendTo == SendTo.CLOUD) waiting() else waiting(true) // Written down, so that the next result always counts as new.
-                UploadJob.schedule(context, now = true)
-            }
+    var asking by remember { mutableStateOf(false) }
+    val turn: (Boolean) -> Unit = {
+        if (!it) off("Sending is off.")
+        else {
+            on = true
+            settings.uploadOn = true
+            settings.lastUpload = if (sendTo == SendTo.CLOUD) waiting() else waiting(true) // Written down, so that the next result always counts as new.
+            UploadJob.schedule(context, now = true)
         }
+    }
+    if (asking) DataDialog(ask = true, open = CLOUD_ADDRESS.isNotEmpty()) { yes ->
+        asking = false
+        if (yes) { if (agreeToCloud(context)) turn(true) else message = settings.lastUpload }
+    }
+
+    val note = when (sendTo) {
+        SendTo.CLOUD -> if (!on) "Off" else if (CLOUD_ADDRESS.isEmpty()) "On, starts when the cloud opens" else "On"
+        SendTo.GITHUB -> if (on) "Trips go to your GitHub instead" else "Off"
+        SendTo.SERVER -> if (on) "Trips go to your server instead" else "Off"
+    }
+    // The switch stays in sight, also while the card is closed.
+    val choice: (@Composable ColumnScope.() -> Unit)? = if (sendTo != SendTo.CLOUD) null else ({
+        Choice("Analyze my trips", if (on) "What the model says shows on Readings, Trips and Health. Thank you for sharing!" else "Sends every finished trip, anonymized. What the model says comes back to Readings, Trips and Health.", on) {
+            if (it && settings.cloudTerms != CLOUD_TERMS) asking = true else turn(it)
+        }
+    })
+    Fold(Signs.CLOUD, "EDGE-OBD analysis", note, Ink.good, off = !on, always = choice) {
         Pick(SendTo.entries, sendTo, { when (it) { SendTo.CLOUD -> "Share with EDGE-OBD, anonymized"; SendTo.GITHUB -> "My private GitHub repository"; SendTo.SERVER -> "My own server" } }, true) {
             if (it != sendTo) { // A key is never sent to the other place.
                 sendTo = it
@@ -342,8 +424,8 @@ private fun DashcamSettings(settings: AppSettings, actions: Actions) {
     val allowed = Dashcam.allowed(context)
     var used by remember { mutableLongStateOf(0L) }
     LaunchedEffect(now.filming) { used = withContext(Dispatchers.IO) { FilmStore.of(context).used() } }
-    val note = if (!on) "Films the road while the car drives" else if (!allowed) "The app may not use the camera yet" else now.text.ifEmpty { "Films when the car drives." }
-    Fold(Signs.CAMERA, "Dashcam", note, if (!on) Ink.cold else if (allowed) Ink.good else Ink.watch, start = on && !allowed) {
+    val note = if (!on) "Off. Films the road while the car drives" else if (!allowed) "The app may not use the camera yet" else now.text.ifEmpty { "Films when the car drives." }
+    Fold(Signs.CAMERA, "Dashcam", note, if (allowed) Ink.good else Ink.watch, start = on && !allowed, off = !on) {
         Choice("Film during trip recording", "Pauses when the car stands. No sound. Stays on this phone.", on) {
             on = it
             settings.dashcam = it

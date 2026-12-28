@@ -26,7 +26,7 @@ import org.json.JSONObject
 const val CLOUD_ADDRESS = "https://edge-obd.status-dash.workers.dev"
 
 /** The version of docs/TERMS.md this app shows. A new one asks the owner again. */
-const val CLOUD_TERMS = "1"
+const val CLOUD_TERMS = "2"
 
 private val CLOUD_NAME = Regex("([a-z0-9]{1,16})-(20\\d\\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01]))-([0-9a-f]{16})")
 private val SECRET = Regex("[A-Za-z0-9_-]{43}")
@@ -178,6 +178,14 @@ class Cloud(private val link: CloudLink, secret: String) {
         val answer = link.ask("GET", "/v1/trips/$name", key, null)
         if (answer.code != 200) throw problem(answer)
         if (answer.sum != gitSum(answer.body)) throw IOException("The trip arrived damaged")
+        return answer.body
+    }
+
+    /** What the analysis says about the trips of this folder. Null while it has said nothing yet. */
+    fun feedback(): ByteArray? {
+        val answer = link.ask("GET", "/v1/feedback", key, null)
+        if (answer.code == 404) return null
+        if (answer.code != 200) throw problem(answer)
         return answer.body
     }
 

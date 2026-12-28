@@ -26,9 +26,9 @@ internal fun momentsOf(study: JSONObject, stops: List<Pair<Double, Double>>): Li
         val time = event.optDouble("seconds").takeUnless { it.isNaN() }?.let { "${show(it)} s" }
         val worst = value("worst")
         when (val what = event.optString("what")) {
-            "engine starts" -> found += Moment(at, "Engine started", words(value("coolant")?.let { "coolant ${show(it)} °C" }), Signs.ENGINE)
+            "engine starts" -> found += Moment(at, "Engine started", words(value("coolant")?.let { "coolant ${Units.heat(it)}" }), Signs.ENGINE)
             "engine stops" -> found += Moment(at, "Engine off", "", Signs.ENGINE)
-            "engine warm" -> found += Moment(at, "Engine warm", words(value("from")?.let { "from ${show(it)} °C" }), Signs.THERMO)
+            "engine warm" -> found += Moment(at, "Engine warm", words(value("from")?.let { "from ${Units.heat(it)}" }), Signs.THERMO)
             "pull" -> found += Moment(at, "Strong acceleration", words(time, value("boost")?.let { "boost up to ${show(psi(it), 1)} PSI" }, value("rpm")?.let { "${show(it)} rpm" }), Signs.GAUGE)
             "boost below target" -> found += Moment(at, "Boost under its target", words(worst?.let { "by ${show(psi(-it), 1)} PSI at most" }, time), Signs.GAUGE)
             "rail pressure below target" -> found += Moment(at, "Fuel rail under its target", words(worst?.let { "by ${show(kpsi(-it), 2)} $K_PSI at most" }, time), Signs.FUEL)
@@ -39,7 +39,7 @@ internal fun momentsOf(study: JSONObject, stops: List<Pair<Double, Double>>): Li
             else -> if (what.startsWith("knock counted")) found += Moment(at, what.replaceFirstChar(Char::uppercase), words(value("added")?.let { "${show(it)} more" }), Signs.BOLT)
         }
     }
-    stops.mapTo(found) { (at, lost) -> Moment(at, "Hard stop", "${show(lost)} km/h slower each second", Signs.CAR) }
+    stops.mapTo(found) { (at, lost) -> Moment(at, "Hard stop", "${Units.text("km/h", lost)} slower each second", Signs.CAR) }
     found.sortBy { it.at }
     val joined = ArrayList<Moment>()
     val latest = HashMap<String, Pair<Int, Double>>() // Where in [joined], and when it last happened.

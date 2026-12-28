@@ -35,17 +35,20 @@ internal interface Wire {
     /** Takes out what the adapter says while it opens the connection. */
     fun clean(lines: List<String>): List<String>
 
-    /** The data bytes of the engine computer's one reply. Empty when it is not whole. [fill]: what [filling] showed so far. */
-    fun payload(lines: List<String>, fill: Int): IntArray
+    /** The data bytes of the engine computer's one reply. Empty when it is not whole. [fill] and [end]: what [filling] and [ending] showed so far. */
+    fun payload(lines: List<String>, fill: Int, end: Int = 0): IntArray
 
     /** The trouble codes in a reply to mode 03, 07 or 0A. Null when it is not whole. */
-    fun codes(lines: List<String>, mode: String, fill: Int): List<String>?
+    fun codes(lines: List<String>, mode: String, fill: Int, end: Int = 0): List<String>?
 
     /** A whole, readable "no". */
     fun refused(lines: List<String>, mode: String): Boolean
 
     /** Whether frames are filled to a fixed size (1), cut to size (-1), or it does not show (0). */
     fun filling(lines: List<String>): Int
+
+    /** The same for the last frame of a long reply, which some adapters print the other way. */
+    fun ending(lines: List<String>): Int = 0
 }
 
 /** CAN, on nearly every car from 2008 on. */
@@ -61,13 +64,14 @@ internal class CanWire(override val direct: Boolean, /** The addresses an engine
     override fun alone(lines: List<String>) = direct || lines.map { it.replace(" ", "").take(engines[0].length) }.distinct().size == 1
     override fun notOpened(lines: List<String>) = false
     override fun clean(lines: List<String>) = lines
-    override fun payload(lines: List<String>, fill: Int) = payload(lines, fill, from(lines))
+    override fun payload(lines: List<String>, fill: Int, end: Int) = payload(lines, fill, from(lines), end)
     override fun refused(lines: List<String>, mode: String) = refused(lines, mode, from(lines))
     override fun filling(lines: List<String>) = filling(lines, from(lines))
+    override fun ending(lines: List<String>) = ending(lines, from(lines))
 
     /** The reply says how many codes follow, so none can go missing unseen. */
-    override fun codes(lines: List<String>, mode: String, fill: Int): List<String>? {
-        val data = payload(lines, fill)
+    override fun codes(lines: List<String>, mode: String, fill: Int, end: Int): List<String>? {
+        val data = payload(lines, fill, end)
         if (data.size < 2 || data[0] != (0x40 or mode.toInt(16)) || data.size != 2 + 2 * data[1]) return null
         return codesIn(data.drop(2))
     }
@@ -127,13 +131,13 @@ internal class Older(override val wakeMs: Int?, override val gapS: Double, overr
         return all.filter { it[2] == engine }.map { it.drop(3) }
     }
 
-    override fun payload(lines: List<String>, fill: Int): IntArray {
+    override fun payload(lines: List<String>, fill: Int, end: Int): IntArray {
         val answers = messages(lines).orEmpty().filter { it[0] != 0x7F }.distinct()
         return if (answers.size == 1) answers[0].toIntArray() else IntArray(0) // Two that differ: which one is right?
     }
 
     /** Three codes in each message, filled up with zeros. How many messages there are is not said. */
-    override fun codes(lines: List<String>, mode: String, fill: Int): List<String>? {
+    override fun codes(lines: List<String>, mode: String, fill: Int, end: Int): List<String>? {
         val answers = messages(lines)?.filter { it[0] != 0x7F }
         if (answers.isNullOrEmpty() || answers.any { it.size != 7 || it[0] != (0x40 or mode.toInt(16)) }) return null
         return codesIn(answers.flatMap { it.drop(1) }).distinct()
@@ -185,8 +189,11 @@ private val FRAMES = listOf("7E8", "72E", "18DAF110", "18DAF111").associateWith 
  *
  * An adapter prints frames either always filled up to 8 bytes ([fill] above 0) or cut to size (below 0). Any other
  * length means that characters were lost or doubled on the way, and then a wrong byte could pass for a reading.
+ *
+ * MEASURED on 2026-12-27 with a vLinker FD in the car: every reply whose last frame was not full was refused, while short ones and the
+ * one that ends with a full frame were taken. So the last frame may be printed the other way, once that was seen twice more than not: [end].
  */
-internal fun payload(lines: List<String>, fill: Int = 0, from: String = "7E8"): IntArray {
+internal fun payload(lines: List<String>, fill: Int = 0, from: String = "7E8", end: Int = 0): IntArray {
     val whole = FRAMES.getValue(from)
     val nothing = IntArray(0)
     var data = nothing
@@ -208,7 +215,7 @@ internal fun payload(lines: List<String>, fill: Int = 0, from: String = "7E8"): 
             sequence = 1
         } else if (kind == 2 && length > 0) {
             if ((raw[0] and 15) != (sequence and 15)) return nothing // A lost frame would shift every later value.
-            if (!fits(raw.size, minOf(8, 1 + length - data.size), fill)) return nothing
+            if (!fits(raw.size, minOf(8, 1 + length - data.size), if (knownEnd(end)) end else fill)) return nothing
             data += raw.copyOfRange(1, raw.size)
             sequence++
             if (data.size >= length) return data.copyOf(length)
@@ -230,6 +237,44 @@ internal fun filling(lines: List<String>, from: String = "7E8"): Int {
         if (length in 1..6) return if (size == 8) 1 else if (size == 1 + length) -1 else 0
     }
     return 0
+}
+
+/** Whether these lines are nothing but the first frame of a longer reply. */
+internal fun firstOnly(lines: List<String>, from: String = "7E8"): Boolean {
+    val frame = lines.singleOrNull()?.replace(" ", "") ?: return false
+    return FRAMES.getValue(from).matches(frame) && frame.length == from.length + 16 && frame[from.length] == '1'
+}
+
+internal fun knownEnd(end: Int) = end >= 2 || end <= -2
+
+/** Whether the last frame of a long reply is filled up to 8 bytes (1), cut to size (-1), or it does not show (0). */
+internal fun ending(lines: List<String>, from: String = "7E8"): Int {
+    var left = 0
+    var next = 0
+    for (line in lines) {
+        val frame = line.replace(" ", "")
+        if (!FRAMES.getValue(from).matches(frame)) continue
+        val size = (frame.length - from.length) / 2
+        val first = frame.substring(from.length, from.length + 2).toInt(16)
+        if (first shr 4 == 1 && next == 0) {
+            if (size != 8) return 0
+            left = ((first and 15) shl 8) + frame.substring(from.length + 2, from.length + 4).toInt(16) - 6
+            next = 1
+        } else if (first shr 4 == 2 && next > 0) {
+            if ((first and 15) != (next and 15)) return 0
+            if (left < 7) return if (size == 8) 1 else if (size == 1 + left) -1 else 0
+            if (size != 8 || left == 7) return 0
+            left -= 7
+            next++
+        }
+    }
+    return 0
+}
+
+/** How a reply looked, without what it said: every digit is an x, except the first of a CAN frame, which tells its place in the reply. */
+internal fun shape(lines: List<String>): String = lines.take(8).joinToString(" | ") { line ->
+    val at = if (line.startsWith("7E8")) 3 + (if (line.getOrNull(3) == ' ') 1 else 0) else -1
+    line.take(40).mapIndexed { i, c -> if (i < 3 && at > 0 || i == at) c else if (c in '0'..'9' || c in 'A'..'F') 'x' else c }.joinToString("")
 }
 
 internal fun bigEndian(data: IntArray): Long = data.fold(0L) { sum, byte -> (sum shl 8) or byte.toLong() }

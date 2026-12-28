@@ -2,22 +2,32 @@ package com.edge.app
 
 import android.content.Context
 import android.os.PowerManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,77 +39,274 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.edge.core.Cars
 import com.edge.core.Phase
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
-/** The dials. Without [strip] only they are drawn, and the app puts the [DriveStrip] beside its pages. */
+/** The dials. Without [strip] only they are drawn, and the app puts the [DriveStrip] beside its pages. [toSettings] opens the page where the car is picked. */
 @Composable
-fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, strip: Boolean = true) {
+fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, strip: Boolean = true, toSettings: () -> Unit = {}) {
     val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
+    // Once the trip is over the screen may go off, or it looks as if the recording went on, and the phone is empty by morning.
+    val awake = live.demo || live.state.phase == Phase.RECORDING || live.state.phase == Phase.CONNECTING
+    DisposableEffect(view, awake) {
+        view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
     }
     val d = live.drive
     val guide = Guides.of(live.car)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sideways = !strip || maxWidth > maxHeight
-        // Sideways the height decides how large the dials are, so everything else stands beside them.
+        val single = sideways && inOneRow(guide, if (strip) maxWidth - SIDE else maxWidth, maxHeight)
         if (sideways) Row(Modifier.fillMaxSize()) {
-            Dials(d, guide, guide.dials.size / 2, 0.dp, Modifier.weight(1f).fillMaxHeight())
+            if (single) Column(Modifier.weight(1f).fillMaxHeight().padding(start = leftEdge(), end = APART)) {
+                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Dials(d, guide, guide.dials, guide.dials.size, APART, Modifier.fillMaxWidth(), 0.dp) }
+                // The same small dials as upright, cut by the lower edge of the screen: the owner's wish of 2026-12-27.
+                Row(Modifier.height(this@BoxWithConstraints.maxHeight * HILLS).fillMaxWidth(), Arrangement.spacedBy(APART)) {
+                    for (one in extras(live).let { (battery, misfires, load) -> listOf(load, misfires, battery) }) EdgeDial(one, Edge.BOTTOM, Modifier.weight(1f).fillMaxHeight())
+                }
+            } else Dials(d, guide, guide.dials, if (guide.dials.size == 3) 3 else guide.dials.size / 2, 0.dp, Modifier.weight(1f).fillMaxHeight())
             if (strip) Column(Modifier.width(SIDE).fillMaxHeight()) {
                 if (live.demo) SimulatedBanner(true)
-                DriveStrip(live, stale, adapter, actions, Modifier.weight(1f))
+                DriveStrip(live, stale, adapter, actions, Modifier.weight(1f), !single, toSettings)
             }
-        } else Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            StatusLine(live, stale, adapter, actions, 18.sp)
-            if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter)
-            Dials(d, guide, 2, 4.dp, Modifier.weight(1f).fillMaxWidth())
-            Extras(live, false)
+        } else Column(Modifier.fillMaxSize().padding(PAGE_EDGE), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val three = guide.dials.size == 3
+            // On a drive it stands in a free corner. Before one it may need a button and the whole width.
+            val aside = three && (live.demo || live.running && adapter != AdapterStatus.NEEDS_PERMISSION)
+            if (!aside) StatusLine(live, stale, adapter, actions, 18.sp)
+            if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter, toSettings)
+            if (three) Staggered(live, guide, Modifier.weight(1f).fillMaxWidth(), aside && statusText(live, stale, adapter).length > SHORT) { if (aside) StatusLine(live, stale, adapter, actions, 14.sp, TextAlign.Center) }
+            else {
+                Dials(d, guide, guide.dials, 2, 4.dp, Modifier.weight(1f).fillMaxWidth())
+                Extras(live, false)
+            }
         }
     }
 }
 
+/**
+ * Three dials upright: left, right, left, each reaching into the gap beside the one above. So they are a third larger than two to a row.
+ * What else there is stands on small dials cut in half by the edge of the screen, in the room they leave free, each warning beside its dial. The owner's wish of 2026-12-25.
+ */
+@Composable
+private fun Staggered(live: Runner.Live, guide: CarGuide, modifier: Modifier, long: Boolean, status: @Composable () -> Unit) = BoxWithConstraints(modifier) {
+    // The left dials have a pointer that reaches out of them. The page itself keeps a part of its room free.
+    val left = OVER_RIM - PAGE_EDGE
+    val place = remember(maxWidth, maxHeight) { Stagger((maxWidth - left).value, maxHeight.value) }
+    val side = place.side.dp
+    val free = maxWidth - left - side
+    val (battery, misfires, load) = extras(live)
+    CompositionLocalProvider(Bare provides true) {
+        guide.dials.forEachIndexed { i, what -> CarDial(what, live.drive, guide, Modifier.offset(if (i % 2 == 0) left else left + free, (place.step * i).dp).size(side)) }
+    }
+    // Each stands at the height of the middle of its dial, cut in half by the edge of the screen.
+    @Composable
+    fun Beside(which: Int, one: Extra, wide: Boolean = false, above: @Composable () -> Unit) {
+        val right = which % 2 == 0 // Of the dial.
+        val warning = warningAt(guide.dials[which], live.drive)
+        val radius = minOf(free + PAGE_EDGE - FROM_DIAL, side / 2 - FOR_WORDS)
+        Box(
+            Modifier.offset(if (right) left + side else 0.dp, (place.step * which).dp).size(if (right) free else left + free, side)
+                .padding(start = if (right) FROM_DIAL else 0.dp, end = if (right) 0.dp else FROM_DIAL),
+        ) {
+            // More than a word reaches to the left, over the falling side of the dial, and stands higher: it must not run into the small dial.
+            if (wide) Box(Modifier.align(Alignment.TopEnd).offset(y = (-6).dp).wrapContentWidth(Alignment.End, unbounded = true).width(free + WIDER).padding(end = 6.dp)) { above() }
+            else Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp)) { above() }
+            // Its middle is the very edge of the screen: the page keeps a little free there.
+            EdgeDial(one, if (right) Edge.RIGHT else Edge.LEFT, Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).offset(x = if (right) PAGE_EDGE else -PAGE_EDGE).size(radius, radius * 2))
+        }
+        if (warning.text.isEmpty()) return
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        fun letters(scale: Float) = with(density) { (WARNING_LETTERS * scale).toSp() }
+        val (name, word) = warning.text.substringBeforeLast(' ') to warning.text.substringAfterLast(' ')
+        // The room of the dials is always the same, so this is looked for once and not with each reading.
+        val (spot, wide, high) = remember(warning.text, place, density) {
+            val both = listOf(name, word).map { measurer.measure(it, TextStyle(fontSize = letters(1f), lineHeight = letters(1.15f), fontWeight = FontWeight.Bold)).size }
+            val wide = with(density) { both.maxOf { it.width }.toDp() }.value + WARNING_SIGN.value + 6
+            val high = maxOf(with(density) { both.sumOf { it.height }.toDp() }.value, WARNING_SIGN.value)
+            val all = (0..2).flatMap { i ->
+                val middle = place.step * i + side.value / 2
+                val onLeft = i % 2 == 0
+                // The pointer of the long-term trim reaches out of its dial, and stands low when the trim is high.
+                val reach = if (guide.dials[i] == Show.FUEL) OVER_RIM.value else 0f
+                listOf(
+                    Round((if (onLeft) left else left + free).value + side.value / 2, middle, side.value / 2 + reach),
+                    Round((if (onLeft) maxWidth + PAGE_EDGE else -PAGE_EDGE).value, middle, radius.value),
+                )
+            }
+            Triple(spotFor(wide, high, all[which * 2], all - all[which * 2], maxWidth.value, maxHeight.value), wide, high)
+        }
+        val colour = if (warning.level == Level.OVER) Ink.over else Ink.watch
+        Row(
+            Modifier.offset((spot.x - wide * spot.scale / 2).dp, (spot.y - high * spot.scale / 2).dp).requiredSize((wide * spot.scale).dp, (high * spot.scale).dp)
+                .semantics(mergeDescendants = true) {},
+            Arrangement.spacedBy((4 * spot.scale).dp), Alignment.CenterVertically,
+        ) {
+            Icon(warning.sign, null, Modifier.size(WARNING_SIGN * spot.scale), tint = colour)
+            Column { for (one in listOf(name, word)) Text(one, color = colour, fontSize = letters(spot.scale), lineHeight = letters(spot.scale * 1.15f), fontWeight = FontWeight.Bold, letterSpacing = 0.sp, maxLines = 1, softWrap = false) }
+        }
+    }
+    Beside(0, load, long, status)
+    Beside(1, misfires) {}
+    Beside(2, battery) {}
+}
+
+/**
+ * The largest three dials that fit into a room of [width] and [height] when they stand left, right, left. [side] is how wide each is, and
+ * each stands [step] lower than the one above. None touches another.
+ */
+internal class Stagger(private val width: Float, private val height: Float) {
+    val side: Float
+    val step: Float
+
+    init {
+        var fits = 0f
+        var tooLarge = width * MOST
+        if (height(tooLarge) <= height) fits = tooLarge
+        else for (i in 1..20) {
+            val middle = (fits + tooLarge) / 2
+            if (height(middle) <= height) fits = middle else tooLarge = middle
+        }
+        side = fits
+        step = maxOf(least(side), (height - side) / 2) // What is left over goes between them.
+    }
+
+    private fun height(side: Float) = 2 * least(side) + side
+
+    /** How much lower the next one has to stand at least. */
+    private fun least(side: Float): Float {
+        val (reach, aside) = side + GAP to width - side
+        return maxOf(sqrt((reach * reach - aside * aside).coerceAtLeast(0f)), reach / 2) // The first and the third are on the same side.
+    }
+
+    companion object {
+        /** More of the width would leave no room for words beside a dial. */
+        private const val MOST = .68f
+
+        /** So much that the pointer that reaches out of a dial does not touch the next one. */
+        const val GAP = 10f
+    }
+}
+
+/** The room between dials in one row, and beside the outer ones. */
+private val APART = 12.dp
+
+/** How far the small dials stand from a dial, and the room above and below them for a line of words. */
+private val FROM_DIAL = 10.dp
+private val FOR_WORDS = 34.dp
+
+/** How much further a longer message reaches to the left than the small dial below it, and how many letters are still a short one. */
+private val WIDER = 36.dp
+private const val SHORT = 16
+
+/** The two words of a warning beside a dial, and its sign. */
+private val WARNING_LETTERS = 15.dp
+private val WARNING_SIGN = 26.dp
+
+/** Free around the page when the phone is upright. */
+private val PAGE_EDGE = 4.dp
+
+/** [APART], less what the camera at this edge of the phone already keeps free, but room for the pointer: the page is cut off at its edge. */
+@Composable
+private fun leftEdge(): Dp {
+    val kept = WindowInsets.safeDrawing.asPaddingValues().calculateLeftPadding(LayoutDirection.Ltr)
+    return (APART - kept).coerceAtLeast(OVER_RIM)
+}
+
+/** How high the small dials below the others are when the phone is held sideways, as a part of the screen. */
+private const val HILLS = .27f
+
 /** The strip beside the dials when the phone is held sideways. */
 internal val SIDE = 76.dp
 
-/** What stands above and below the dials when the phone is upright. */
+/**
+ * Three or four dials beside each other are at least as large as in two rows on a long phone, and stand evenly with their words below. The
+ * owner asked for that on 2026-12-25. Six would be a third smaller, so they keep two rows. [width] is the room without the strip.
+ */
+internal fun inOneRow(guide: CarGuide, width: Dp, height: Dp) = width / guide.dials.size >= height * .45f
+
+/** What stands above and below the dials when the phone is upright. Without [extras] those stand below the dials here too. */
 @Composable
-internal fun DriveStrip(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, modifier: Modifier) =
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+internal fun DriveStrip(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, modifier: Modifier, extras: Boolean, toSettings: () -> Unit = {}) =
+    Column(modifier.verticalScroll(rememberScrollState()).padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         StatusLine(live, stale, adapter, actions, 13.sp)
-        if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter)
-        Extras(live, true)
+        if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter, toSettings)
+        if (extras) Extras(live, true)
     }
 
 /** All tiles are the same size, so the dials of another car can use it at once instead of staying empty until they are measured. */
 private val TileSize = staticCompositionLocalOf { mutableStateOf(IntSize.Zero) }
 
-/** All dials of a car. Every car has an even number of them, so each row is full. */
+/** The [dials] of a car. Each row is full. */
 @Composable
-internal fun Dials(d: DriveView, guide: CarGuide, perRow: Int, gap: Dp, modifier: Modifier) {
+internal fun Dials(d: DriveView, guide: CarGuide, dials: List<Show>, perRow: Int, gap: Dp, modifier: Modifier, above: Dp = gap / 2) {
     val tile = remember { mutableStateOf(IntSize.Zero) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        guide.dials.chunked(perRow).forEach { row ->
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+    // No tile is higher than its dial and two lines need. What is left over goes evenly above, between and below the rows.
+    Column(modifier, verticalArrangement = Arrangement.SpaceEvenly) {
+        dials.chunked(perRow).forEach { row ->
+            Row(Modifier.weight(1f, fill = false).padding(vertical = above).atMost((if (dials.any { it.parts.isNotEmpty() }) SHARED else TALL) / perRow).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 row.forEach { what -> CompositionLocalProvider(TileSize provides tile) { CarDial(what, d, guide, Modifier.weight(1f).fillMaxHeight()) } }
             }
         }
+    }
+}
+
+/** The height a dial and two lines need, in parts of its width. */
+private const val TALL = 1.22f
+
+/** The same for a shared dial with only a warning below it. */
+private const val SHARED = 1.10f
+
+/** All the height there is, but no more than [part] of the width. */
+private fun Modifier.atMost(part: Float) = layout { inside, space ->
+    val placed = inside.measure(space.copy(minHeight = 0, maxHeight = minOf(space.maxHeight, (space.maxWidth * part).roundToInt())))
+    layout(placed.width, placed.height) { placed.place(0, 0) }
+}
+
+/** Only the dial and the numbers around it: the warning stands elsewhere. */
+private val Bare = staticCompositionLocalOf { false }
+
+private class Warning(val text: String, val level: Level, val sign: ImageVector = Signs.WARNING)
+
+/** What is wrong with the readings of a shared dial. */
+private fun warningAt(what: Show, d: DriveView): Warning {
+    fun high(name: String, level: Level, sign: ImageVector) = Warning(warning(level, "HIGH").let { if (it.isEmpty()) "" else "$name $it" }, level, sign)
+    return when (what) {
+        Show.TEMPERATURES -> Warning(temperatureWarning(d), maxOf(d.coolantLevel, d.transLevel), Signs.THERMO)
+        Show.SLIP_AND_BOOST -> high("Slip", d.slipLevel, Signs.COG)
+        Show.FUEL -> high(if (d.bank2Leads) "Trim bank 2" else "Trim", d.trimLevel, Signs.FUEL)
+        else -> Warning("", Level.NONE) // The others say it below their dial.
     }
 }
 
@@ -110,77 +317,124 @@ private fun CarDial(what: Show, d: DriveView, guide: CarGuide, modifier: Modifie
     val limits = guide.limits
     val usual = expected(what, d)
     when (what) {
-        Show.COOLANT -> Tile("Coolant", gauges.coolant, d.coolant.value, 0, "°C", perMinute(d.coolantPerMinute), coolantNote(d, limits), d.coolantLevel, modifier, usual)
-        Show.TRANSMISSION -> Tile("Transmission", gauges.trans, d.trans.value, 0, "°C", perMinute(d.transPerMinute), transNote(d, limits), d.transLevel, modifier, usual)
-        Show.BOOST -> Tile(
-            "Boost", if (d.boostAtTurbo) gauges.boostAtTurbo else gauges.boostInManifold, psi(d.boost), 1, "PSI", boostLine(d),
-            if (d.boostAtTurbo) "At turbo, above outside air" else "Above outside air", Level.NONE, modifier, usual, target = psi(d.boostTarget),
-        )
-        Show.FUEL_RAIL -> Tile("Fuel rail", gauges.rail, kpsi(d.rail.value), 2, K_PSI, railLine(d), "High pressure pump", Level.NONE, modifier, usual, target = kpsi(d.railTarget.value))
-        Show.FUEL_TRIM -> {
-            val parts = if (d.trimBank2 != null) "bank 1 ${show(d.trimTotal, 1, signed = true)}, bank 2 ${show(d.trimBank2, 1, signed = true)}"
-            else "short ${show(d.trimShort, 1, signed = true)}, long ${show(d.trimLong, 1, signed = true)}"
-            Tile("Fuel trim", gauges.trim, d.trimTotal, 1, "%", parts, trimNote(d, limits), d.trimLevel, modifier, usual, signed = true)
+        Show.TEMPERATURES -> if (!guide.shows(Show.TRANSMISSION)) Frame(
+            emptyList(), warningAt(what, d).text, warningAt(what, d).level, modifier,
+            listOf(Other("Coolant", degrees(d.coolant).let { if (it == DASH) it else it + Units.name("°C").last() }, ICE, Part.COOLANT in d.old)), Signs.THERMO,
+        ) { place, others ->
+            SharedDial(
+                "", listOf(Other("${if (d.oilTold) "Oil" else "Intake"} ${Units.name("°C")}", bare(if (d.oilTold) d.oil else Reading(d.intake)), if (d.oilTold) OIL else CHROME, (if (d.oilTold) Part.OIL else Part.INTAKE) in d.old)), others, gauges.coolant.heat, listOf(Hand(Units.value("°C", d.coolant.value), ICE)), 0, d.coolantLevel,
+                Usual.on(gauges.coolant, usual), place,
+                // Many of these engines do not tell their oil temperature. The air into the engine takes its place.
+                rings = listOf(if (d.oilTold) Ring(gauges.coolant.heat, Units.value("°C", d.oil.value), null, gauges.oil.colour(d.oil.value), OIL) else Ring(gauges.intake.heat, Units.value("°C", d.intake), null, CHROME)),
+                rim = Units.value("°C", d.intake).takeIf { d.oilTold },
+            )
+        } else Frame(emptyList(), warningAt(what, d).text, warningAt(what, d).level, modifier, listOf(Other("Coolant", degrees(d.coolant).let { if (it == DASH) it else it + Units.name("°C").last() }, ICE, Part.COOLANT in d.old)), Signs.THERMO) { place, others ->
+            val gauge = if (d.transLeads) gauges.trans else gauges.coolant
+            SharedDial(
+                "Temp ${Units.name("°C")}", listOf(Other("Oil", bare(d.oil), OIL, Part.OIL in d.old), Other("Trans", bare(d.trans), TRANS, Part.TRANS in d.old)), others, gauge.heat,
+                listOf(Hand(Units.value("°C", d.coolant.value), ICE), Hand(Units.value("°C", d.trans.value), TRANS)),
+                if (d.transLeads) 1 else 0, maxOf(d.coolantLevel, d.transLevel), Usual.on(gauge, usual), place,
+                rings = listOf(
+                    // The owner wants engine oil outside and transmission oil inside.
+                    Ring(gauge.heat, Units.value("°C", d.oil.value), null, gauges.oil.colour(d.oil.value), OIL, lead = 20f),
+                    Ring(gauge.heat, Units.value("°C", d.trans.value), null, gauges.trans.colour(d.trans.value), TRANS, lead = 10f),
+                ),
+                rim = Units.value("°C", d.intake), // Intake air, without a name or a number: the owner wants only the arrow.
+            )
         }
-        Show.BATTERY -> Tile("Battery", gauges.volts, d.volts, 1, "V", "", voltsNote(d, limits), d.voltsLevel, modifier, usual, judged = d.engineRunning)
-        Show.ENGINE_SPEED -> Tile("Engine speed", gauges.rpm, d.rpm, 0, "rpm", "", "Scale in 1000 rpm", Level.NONE, modifier, usual)
-        Show.GEAR -> Tile(
-            "Gear", gauges.gear, d.gear.value, 0, "", if (d.gearAsked == null) "asked for $DASH" else "asked for ${d.gearAsked}",
-            if (d.gearLevel != Level.NONE) "WATCH. Not as asked for" else if (d.gear.value == null) "Shows after steady driving" else "In use, calculated",
-            d.gearLevel, modifier, usual, target = d.gearAsked?.toDouble(),
+        Show.SLIP_AND_BOOST -> if (!guide.shows(Show.CONVERTER_SLIP)) Frame(emptyList(), "", Level.NONE, modifier, listOf(Other("Boost PSI", show(psi(d.boost)), ICE, Part.BOOST in d.old))) { place, others ->
+            // Boost has the needle here. Spark timing inside: the engine computer takes it back when the engine is about to knock.
+            val gauge = if (d.boostAtTurbo) gauges.boostAtTurbo else gauges.boostInManifold
+            SharedDial(
+                "", listOf(Other("Spark °", show(d.spark), TIMING, Part.SPARK in d.old)), others, gauge, listOf(Hand(psi(d.boost), ICE)), 0, Level.NONE, Usual.on(gauge, expected(Show.BOOST, d)), place,
+                bars = psi(d.boostMost)?.let { it..it }, // The same line as in the bar of the Edge.
+                rings = listOf(Ring(gauges.spark, d.spark, null, TIMING)), rim = psi(d.boostTarget),
+            )
+        } else Frame(emptyList(), warningAt(what, d).text, d.slipLevel, modifier, listOf(Other("Transf. Slip", show(d.slip.value), ICE, Part.SLIP in d.old)), Signs.COG) { place, others ->
+            val gauge = if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip
+            SharedDial(
+                "", listOf(Other("Boost PSI", show(psi(d.boost)), BOOST, Part.BOOST in d.old)), others, gauge, listOf(Hand(d.slip.value, ICE)), 0, d.slipLevel, Usual.on(gauge, usual), place,
+                rings = listOf(Ring.asked(if (d.boostAtTurbo) gauges.boostAtTurbo else gauges.boostInManifold, psi(d.boostTarget), psi(d.boost), BOOST, most = psi(d.boostMost), broad = true)),
+            )
+        }
+        Show.FUEL -> Frame(
+            emptyList(), warningAt(what, d).text, d.trimLevel, modifier,
+            if (guide.twoBanks) listOf(Other("Trim 1", show(d.trimTotal, signed = true), ICE, Part.TRIM in d.old), Other("Trim 2", show(d.trimBank2, signed = true), ICE, Part.TRIM_2 in d.old)) else listOf(Other("Fuel Trim", show(d.trimTotal, signed = true), ICE, Part.TRIM in d.old)), Signs.FUEL,
+        ) { place, others ->
+            SharedDial(
+                "", listOf(Other("Rail PSI", show(kpsi(d.rail.value)?.let { Math.round(it * 100) * 10.0 }), CHROME, Part.RAIL in d.old)), others, gauges.trim, listOf(Hand(d.trimTotal, ICE), Hand(d.trimBank2, ICE)), if (d.bank2Leads) 1 else 0, d.trimLevel,
+                Usual.on(gauges.trim, usual), place, d.trimLongRange, listOf(Ring.asked(gauges.rail, kpsi(d.railTarget.value), kpsi(d.rail.value), CHROME)),
+                waits = d.trimLevel == Level.NONE,
+                rim = d.trimLong, // What the engine computer has learned, beside the needle that shows long and short together. Without a number: the owner wants only the pointer.
+            )
+        }
+        Show.COOLANT -> Tile("Coolant", gauges.coolant, d.coolant.value, 0, "°C", perMinute(d.coolantPerMinute), "HOT", d.coolantLevel, modifier, usual)
+        Show.TRANSMISSION -> Tile("Transmission", gauges.trans, d.trans.value, 0, "°C", perMinute(d.transPerMinute), "HOT", d.transLevel, modifier, usual)
+        Show.BOOST -> Tile(
+            "Boost", if (d.boostAtTurbo) gauges.boostAtTurbo else gauges.boostInManifold, psi(d.boost), 1, "PSI", target(psi(d.boostTarget), 1), "", Level.NONE, modifier, usual,
+            target = psi(d.boostTarget),
         )
+        Show.FUEL_RAIL -> Tile("Fuel rail", gauges.rail, kpsi(d.rail.value), 2, K_PSI, target(kpsi(d.railTarget.value), 2), "", Level.NONE, modifier, usual, target = kpsi(d.railTarget.value))
+        Show.FUEL_TRIM -> Tile("Fuel trim", gauges.trim, d.trimTotal, 0, "%", trimParts(d), "HIGH", d.trimLevel, modifier, usual, signed = true, bars = d.trimLongRange)
+        Show.BATTERY -> Tile("Battery", gauges.volts, d.volts, 1, "V", "", "LOW", d.voltsLevel, modifier, usual, judged = d.engineRunning)
+        Show.ENGINE_SPEED -> Tile("Engine speed", gauges.rpm, d.rpm, 0, "rpm", "scale in 1000", "", Level.NONE, modifier, usual)
+        Show.GEAR -> Tile("Gear", gauges.gear, d.gear.value, 0, "", "asked for ${d.gearAsked ?: DASH}", "HIGH", d.gearLevel, modifier, usual, target = d.gearAsked?.toDouble())
         Show.CONVERTER_SLIP -> Tile(
-            "Slip", if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip, d.slip.value, 0, "rpm",
-            if (d.converterOpen) "converter open" else d.slipTarget?.let { "target ${show(it)}" } ?: "", slipNote(d, limits), d.slipLevel, modifier, usual, // No mark: the owner wants the bar alone to show where it should be.
+            "Transf. Slip", if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip, d.slip.value, 0, "rpm",
+            if (d.converterOpen) "converter open" else target(d.slipTarget, 0), "HIGH", d.slipLevel, modifier, usual, // No mark: the owner wants the bar alone to show where it should be.
         )
-        Show.SPARK -> Tile("Spark timing", gauges.spark, d.spark, 0, "°", "", "Before top center", Level.NONE, modifier, usual)
-        Show.INTAKE_AIR -> Tile("Intake air", gauges.intake, d.intake, 0, "°C", "", "Hotter air, less power", Level.NONE, modifier, usual)
+        Show.SPARK -> Tile("Spark timing", gauges.spark, d.spark, 0, "°", "", "", Level.NONE, modifier, usual)
+        Show.INTAKE_AIR -> Tile("Intake air", gauges.intake, d.intake, 0, "°C", "", "", Level.NONE, modifier, usual)
     }
 }
 
-private fun perMinute(value: Double?) = "${show(value, 1, signed = true)} °C per min"
+private fun trimParts(d: DriveView) =
+    if (d.trimBank2 != null) "bank 2 ${show(d.trimBank2, signed = true)}"
+    else "short ${show(d.trimShort, signed = true)}, long ${show(d.trimLong, signed = true)}"
 
-private fun coolantNote(d: DriveView, limits: Limits) = limitNote(d.coolantLevel, "Limits ${show(limits.coolantWatch)}, ${show(limits.coolantOver)}\u00A0°C")
-
-private fun slipNote(d: DriveView, limits: Limits) = when (d.slipLevel) {
-    Level.NONE -> "Near 0 when locked"
-    Level.WATCH -> "WATCH. Over ${show(limits.slipWatch)} while locked"
-    Level.OVER -> "HIGH. Over ${show(limits.slipOver)} while locked"
-}
-
-private fun transNote(d: DriveView, limits: Limits) =
-    limitNote(d.transLevel, "Limits ${show(limits.transWatch)}, ${show(limits.transOver)}\u00A0°C")
-
-private fun trimNote(d: DriveView, limits: Limits) = when (d.trimLevel) {
+/** The color also comes in words, and only when something is wrong: the owner wants no other explanations at the dials. */
+internal fun warning(level: Level, over: String) = when (level) {
     Level.NONE -> ""
-    Level.WATCH -> "WATCH. "
-    Level.OVER -> "HIGH. "
-} + "Limits ${show(limits.trimWatch)}, ${show(limits.trimOver)}\u00A0%"
-
-private fun voltsNote(d: DriveView, limits: Limits) =
-    if (d.voltsLevel == Level.NONE) "Limit ${show(limits.voltsLow, 1)} V, engine running"
-    else "LOW. Limit ${show(limits.voltsLow, 1)} V"
-
-/** The colour also comes in words. */
-private fun limitNote(level: Level, text: String) = when (level) {
-    Level.NONE -> text
-    Level.WATCH -> "WATCH. $text"
-    Level.OVER -> "HOT. $text"
+    Level.WATCH -> "WATCH"
+    Level.OVER -> over
 }
 
-private fun boostLine(d: DriveView): String {
-    if (d.boostTarget == null) return if (d.boostAtTurbo) "target $DASH" else "No target from the car"
-    return "target ${show(psi(d.boostTarget), 1)}" + if (d.boostSeconds == null) "" else ", took ${show(d.boostSeconds, 1)} s"
-}
+private fun degrees(reading: Reading) =
+    if (reading.value == null) DASH else "${show(Units.value("°C", reading.value))}°"
 
-private fun railLine(d: DriveView) =
-    if (d.railTarget.value == null) "No target from the car" else "target ${show(kpsi(d.railTarget.value), 2)}"
+/** Without the degree sign, for the middle of a dial whose title has the unit. */
+private fun bare(reading: Reading) = degrees(reading).removeSuffix("°")
+
+/** Which one is too hot. */
+internal fun temperatureWarning(d: DriveView) =
+    warning(maxOf(d.coolantLevel, d.transLevel), "HOT").let { if (it.isEmpty()) "" else "${if (d.transLeads) "Trans" else "Coolant"} $it" }
+
+private fun perMinute(value: Double?) = if (value == null) "" else "${show(Units.size("°C", value), 1, signed = true)}\u00A0${Units.name("°C")}/min"
+
+private fun target(value: Double?, decimals: Int) = if (value == null) "" else "target ${show(value, decimals)}"
 
 @Composable
 private fun Tile(
-    title: String, gauge: Gauge, value: Double?, decimals: Int, unit: String, response: String, note: String, level: Level,
+    title: String, gauge: Gauge, value: Double?, decimals: Int, unit: String, response: String, over: String, level: Level,
     modifier: Modifier, usual: ClosedFloatingPointRange<Double>?, signed: Boolean = false, judged: Boolean = true, target: Double? = null,
-) {
+    bars: ClosedFloatingPointRange<Double>? = null,
+) = Frame(
+    response.split(", ").filter(String::isNotEmpty).map { it to Ink.text }, warning(level, over), level, modifier,
+) { place, _ ->
+    val shown = Units.value(unit, value)
+    Dial(title, if (unit == "°C") gauge.heat else gauge, shown, show(shown, decimals, signed), Units.name(unit), level, judged, target, Usual.on(gauge, usual), place, bars)
+}
+
+/**
+ * A dial with its words below it, each part of [response] in its own color, or beside it where there is more width. [warning] is empty when
+ * all is well. A dial with [others] has their names and numbers inside instead, and only a warning below.
+ */
+@Composable
+private fun Frame(response: List<Pair<String, Color>>, warning: String, level: Level, modifier: Modifier, others: List<Other> = emptyList(), sign: ImageVector = Signs.WARNING, dial: @Composable (Modifier, List<Other>) -> Unit) {
+    if (Bare.current) {
+        Box(modifier) { dial(Modifier.fillMaxSize(), others) }
+        return
+    }
     val colour = when (level) {
         Level.NONE -> Ink.text
         Level.WATCH -> Ink.watch
@@ -195,38 +449,49 @@ private fun Tile(
         val wide = size.width > size.height * 1.25f
         val gap = with(density) { 2.dp.toPx() }
         val textWidth = if (wide) size.width - size.height - gap else size.width.toFloat()
-        val middle = with(density) { (if (wide) minOf(textWidth / 8f, size.height * .09f).coerceAtLeast(11.dp.toPx()) else minOf(textWidth / 13f, size.height * .075f)).toSp() }
-        val usually = Usual.on(gauge, usual)
-        val text = show(value, decimals, signed)
+        val middle = with(density) { (if (wide) minOf(textWidth / 11f, size.height * .068f).coerceAtLeast(10.dp.toPx()) else minOf(textWidth / 14f, size.height * .07f)).toSp() }
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dial(title, gauge, value, text, unit, level, judged, target, usually, Modifier.width(with(density) { size.height.toDp() }).fillMaxHeight())
+            dial(Modifier.width(with(density) { size.height.toDp() }).fillMaxHeight(), others)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Beside the dial there is little room: one thing to a line, and a number stays with its unit.
-                Words(response.replace(", ", "\n"), note.replace(Regex("(\\d), "), "$1,\u00A0").replace(" °C", "\u00A0°C").replace(" %", "\u00A0%"), colour, level, middle, true)
+                if (response.isNotEmpty()) Words(together(response, "\n"), Ink.text, middle, response.size)
+                if (warning.isNotEmpty()) Signed(warning, sign, colour, middle, 2)
             }
-        } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Dial(title, gauge, value, text, unit, level, judged, target, usually, Modifier.weight(1f).fillMaxWidth())
-            Words(response, note, colour, level, middle, false)
+        } else Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            dial(Modifier.weight(1f, fill = false).fillMaxWidth(), others) // With room to spare the words stay right below the dial.
+            // The lines are there also when they are empty, so that all dials are equal in size, stand level and stay where they are.
+            if (others.isEmpty()) Words(together(response, ", "), Ink.text, middle, 1)
+            Signed(warning, sign, colour, middle, 1)
         }
     }
 }
 
+private fun together(parts: List<Pair<String, Color>>, between: String) = buildAnnotatedString {
+    parts.forEachIndexed { i, (text, colour) -> if (i > 0) append(between); withStyle(SpanStyle(colour)) { append(text) } }
+}
+
+/** A warning with its sign. The sign is as high as the line, so that a warning does not move the dial. */
 @Composable
-private fun Words(response: String, note: String, colour: Color, level: Level, size: TextUnit, wide: Boolean) {
-    if (response.isNotEmpty()) Text(response, color = Ink.text, fontSize = size, lineHeight = size * 1.15f, maxLines = if (wide) 4 else 1, overflow = TextOverflow.Ellipsis)
-    // One line, so that the dials stay large. Always two lines under a dial in all, so that they are equal in size and stand level.
-    Text(note, color = if (level == Level.NONE) Ink.dim else colour, fontSize = size * .88f, lineHeight = size, maxLines = if (wide) 5 else 1, overflow = TextOverflow.Ellipsis)
-    if (response.isEmpty() && !wide) Text("", fontSize = size, lineHeight = size * 1.15f)
+private fun Signed(text: String, sign: ImageVector, colour: Color, size: TextUnit, lines: Int) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (text.isNotEmpty()) Icon(sign, null, Modifier.size(with(LocalDensity.current) { (size * 1.12f).toDp() }), tint = colour)
+    Words(AnnotatedString(text), colour, size, lines)
 }
 
 @Composable
-private fun StatusLine(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, size: TextUnit) {
+private fun Words(text: AnnotatedString, colour: Color, size: TextUnit, lines: Int) =
+    Text(text, color = colour, fontSize = size, lineHeight = size * 1.15f, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+@Composable
+private fun StatusLine(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, size: TextUnit, align: TextAlign = TextAlign.Start) {
     val recording = live.state.phase == Phase.RECORDING
     val dashcam by Dashcam.state.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // The first drive of a car nobody knows yet: the dials are those for any car until it is picked.
+        val context = LocalContext.current
+        val unknown = remember { AppSettings(context) }.follow { carUnknown }
+        val pick = recording && !live.demo && unknown && live.car === Cars.ANY
         Text(
-            statusText(live, stale, adapter) + if (dashcam.filming) ", with video" else "", Modifier.weight(1f),
-            color = if (recording && !stale) Ink.text else Ink.dim, fontSize = size, lineHeight = size * 1.2f, maxLines = if (size < 18.sp) 4 else 2, overflow = TextOverflow.Ellipsis,
+            statusText(live, stale, adapter, size < 14.sp) + (if (dashcam.filming) ", with video" else "") + if (pick) "\nPick your car in Settings." else "", Modifier.weight(1f), textAlign = align,
+            color = if (recording && !stale) Ink.text else Ink.dim, fontSize = size, lineHeight = size * 1.2f, maxLines = (if (size < 18.sp) 4 else 2) + if (pick) 2 else 0, overflow = TextOverflow.Ellipsis,
         )
         // Shown only when nothing is being recorded, so there is nothing to tap on a drive.
         if (!recording && !live.demo) {
@@ -238,8 +503,13 @@ private fun StatusLine(live: Runner.Live, stale: Boolean, adapter: AdapterStatus
 
 /** What to put right before a drive, once the adapter is in. */
 @Composable
-private fun Hint(adapter: AdapterStatus) {
+private fun Hint(adapter: AdapterStatus, toSettings: () -> Unit) {
     val context = LocalContext.current
+    val unknown = remember { AppSettings(context) }.follow { carUnknown }
+    if (unknown && adapter != AdapterStatus.NEEDS_PERMISSION) {
+        Text("Your car did not say what it is. Tap to pick it.", Modifier.clickable(role = Role.Button, onClick = toSettings).padding(vertical = 6.dp), color = Ink.cold, fontSize = 15.sp)
+        return
+    }
     val text = when {
         adapter == AdapterStatus.NEEDS_PERMISSION -> "Tick \"always\" when the phone asks. Then a loose plug does not end the recording."
         adapter == AdapterStatus.READY && !batteryFree(context) -> "Battery saving may stop a recording when the screen is off. See Settings, Phone."
@@ -252,48 +522,68 @@ private fun Hint(adapter: AdapterStatus) {
 fun batteryFree(context: Context): Boolean =
     (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName)
 
-fun statusText(live: Runner.Live, stale: Boolean, adapter: AdapterStatus): String {
+/** [narrow]: beside the dials, where the number of the scenario would take a line that is needed. The yellow bar says its name. */
+fun statusText(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, narrow: Boolean = false): String {
     val state = live.state
     if (state.phase == Phase.ERROR) return state.message.ifEmpty { "Something went wrong." }
     if (!live.running) return when (adapter) {
-        AdapterStatus.NONE -> "Plug the OBDLink into the phone."
+        AdapterStatus.NONE -> "No adapter. Plug it in, or pick a Bluetooth one in Settings."
         AdapterStatus.BLUETOOTH_OFF -> "Bluetooth is off on this phone."
         AdapterStatus.NEEDS_PERMISSION -> "The phone needs your OK to use the adapter."
         AdapterStatus.READY -> if (live.resting) "Parked. Records by itself when the car drives." else "Not recording."
     }
     val word = if (live.demo) "Demo recording" else "Recording"
     return when (state.phase) {
-        Phase.RECORDING -> if (stale) "$word. No new readings." else word
+        // In the demo it says how to get to the next part, and there what to look at.
+        Phase.RECORDING -> if (stale) "$word. No new readings." else live.scenario?.let { if (narrow) it.look else "${live.scene} of ${live.scenes - 1}. ${it.look}" } ?: if (live.scenes > 1) "Demo. Swipe up or down" else word
         Phase.CONNECTING -> state.message.ifEmpty { "Connecting." }
-        Phase.WAITING -> state.message.ifEmpty { "Waiting for the car." }
+        Phase.WAITING -> if ("saved" in state.message || state.message.isEmpty()) state.message.ifEmpty { "Waiting for the car." } else "Not recording. ${state.message}"
         else -> if (adapter == AdapterStatus.NEEDS_PERMISSION) "The phone needs your OK to use the adapter."
         else state.message.ifEmpty { "Looking for the adapter." }
     }
 }
 
-/** What has no dial, in a box of its own. Beside the dials it is narrow, so there one stands below the other. */
-@Composable
-private fun Extras(live: Runner.Live, beside: Boolean) {
+/** What has no dial: the battery or how hard the engine works, the misfires or the intake air, and how hard engine and transmission work together. */
+internal fun extras(live: Runner.Live): List<Extra> {
     val d = live.drive
     val guide = Guides.of(live.car)
-    // Cars nobody has tried are not asked for the load.
-    val work = if (guide.ownReadings || d.load != null) Extra("Load", "${show(d.load)} %") else if (Show.ENGINE_SPEED in guide.dials) Extra("Speed", "${show(d.speed)} km/h") else Extra("Engine", "${show(d.rpm)} rpm")
+    val work = if (guide.shows(Show.ENGINE_SPEED)) Extra("Speed", Units.text("km/h", d.speed)) else Extra("Engine", "${show(d.rpm)} rpm")
     val low = d.voltsLevel != Level.NONE
-    val battery = Extra(if (low) "Battery LOW" else "Battery", "${show(d.volts, 1)} V", if (!low) Ink.text else if (d.voltsLevel == Level.WATCH) Ink.watch else Ink.over)
-    val all = listOf(
-        if (Show.BATTERY !in guide.dials) battery else work,
-        if (guide.ownReadings) Extra("Misfires", show(d.misfires.value)) else if (Show.INTAKE_AIR in guide.dials) work else Extra("Intake air", "${show(d.intake)} °C"),
-        Extra("Trip", if (live.state.phase == Phase.RECORDING) showTime(live.state.seconds) else DASH),
+    val most = d.misfiresBy.maxOfOrNull { it ?: 0 } ?: 0
+    val battery = Extra(
+        if (low) "Batt LOW" else "Battery", "${show(d.volts, if (d.voltsFine) 2 else 1)} V", if (!low) (if (Part.VOLTS in d.old) OLD else Ink.text) else if (d.voltsLevel == Level.WATCH) Ink.watch else Ink.over, voltRing(d.past),
+        cell = guide.ownReadings || d.charge != null, charge = d.charge, // Other cars do not tell the charge.
+        sign = Signs.BATTERY.takeIf { low },
+        split = d.volts?.let { show(it, if (d.voltsFine) 2 else 1).split(".") }?.let { (whole, rest) -> whole to ".$rest V" },
     )
-    val box = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.tile).border(1.dp, Color(0xFF2A3138), RoundedCornerShape(12.dp))
+    val worst = d.misfireLevels.maxOrNull() ?: Level.NONE
+    return listOf(
+        if (Show.BATTERY !in guide.dials) battery else work,
+        if (guide.misfires) Extra(
+            "Misfires", show(d.misfires.value), if (worst == Level.NONE) (if (Part.MISFIRES in d.old) OLD else Ink.text) else colourOf(worst), ring = missRing(d.past),
+            bars = List(guide.car.cylinders) { i -> missBar(d.misfiresBy.getOrNull(i), most, d.misfireLevels.getOrElse(i) { Level.NONE }) }, levels = d.misfireLevels,
+        )
+        else if (Show.INTAKE_AIR in guide.dials) work else Extra("Intake air", Units.heat(d.intake)),
+        Extra("Load", "${show(d.load)} %", if (Part.LOAD in d.old) OLD else Ink.text, loadRing(d.past), unit = if (d.load == null) "" to "" else show(d.load) to "%"),
+    )
+}
+
+/** They stand in a box of their own. Beside the dials it is narrow, so there one stands below the other. */
+@Composable
+private fun Extras(live: Runner.Live, beside: Boolean) {
+    val all = extras(live)
+    val box = Modifier.fillMaxWidth().inBox()
     if (beside) Column(box.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { for (one in all) ExtraCell(one, 13.sp, Modifier.fillMaxWidth()) }
     else Row(box.padding(vertical = 5.dp)) { for (one in all) ExtraCell(one, 17.sp, Modifier.weight(1f)) }
 }
 
-private class Extra(val name: String, val value: String, val colour: Color = Ink.text)
+/** The quiet box around them. */
+private fun Modifier.inBox() = clip(RoundedCornerShape(12.dp)).background(Ink.tile).border(1.dp, Color(0xFF2A3138), RoundedCornerShape(12.dp))
 
 @Composable
-private fun ExtraCell(one: Extra, size: TextUnit, modifier: Modifier) = Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(one.name, color = if (one.colour == Ink.text) Ink.dim else one.colour, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
-    Text(one.value, color = one.colour, fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+private fun ExtraCell(one: Extra, size: TextUnit, modifier: Modifier, name: TextUnit = 11.sp, nameFirst: Boolean = true) = Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+    val title: @Composable () -> Unit = { Text(one.name, color = if (one.colour == Ink.text) Ink.dim else one.colour, fontSize = name, lineHeight = name * 1.2f, maxLines = 1, softWrap = false) }
+    if (nameFirst) title()
+    Text(one.value.orNothing(), color = one.colour, fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    if (!nameFirst) title()
 }

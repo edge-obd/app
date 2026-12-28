@@ -4,6 +4,9 @@ import java.util.Locale
 
 const val DASH = "--"
 
+/** On the Drive page a place without a number stays empty: the owner does not want dashes there. */
+internal fun String.orNothing() = if (DASH in this) " " else this
+
 /** A number for the screen, or a dash when it is missing. */
 fun show(value: Double?, decimals: Int = 0, signed: Boolean = false): String {
     if (value == null || value.isNaN() || value.isInfinite()) return DASH
@@ -44,5 +47,6 @@ fun valueText(header: String, value: Double?, text: (Double?) -> String): String
     "FRP", "FRP_DSD" -> "${show(kpsi(value), 2)} $K_PSI"
     "LPFP_ACT", "LPFP_DSD", "FUEL_P" -> "${show(psi(value))} PSI"
     "TCBP", "TCBP_DSD", "BOOST_ACT", "BOOST_DES" -> "${show(psi(value), 1)} PSI absolute"
-    else -> "${text(value)} ${unitOf(header)}".trim()
+    else -> unitOf(header).let { "${text(Units.value(it, value))} ${Units.name(it)}".trim() }
 }
+

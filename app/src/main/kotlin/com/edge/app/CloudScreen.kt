@@ -89,11 +89,12 @@ internal fun DataDialog(ask: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty()
 internal fun DataText(ask: Boolean, open: Boolean, terms: () -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
     Text(if (ask) "Every drive you share helps to see failures coming, on your car and on others like it." else "Every drive you share helps to see failures coming, on your car and on others like it. That only works because people like you take part.")
     @Composable fun point(title: String, text: String) = Text(styled("**$title** $text"))
-    point("What for:", "finding the signs that come before a part fails. Never sold, never used for ads.")
+    point("What for:", "looking for the signs that come before a part fails. Never sold, never used for ads.")
     point("Anonymized first, on this phone:", "no name, no plate, no identification number, no place. Time of day and odometer are taken out. Only the day stays.")
     point("What goes:", "the car's readings, trouble codes and the kind of car, also from trips already on this phone. Videos never go.")
+    point("A model looks at it:", "a program that learns from drives, and answers what stood out. It runs in the cloud, can be wrong, and is a hint, not a diagnosis.")
     point("Who sees it:", "only the people who run EDGE-OBD.")
-    point("You decide:", "stop or delete it at any time in Settings, Send trips.")
+    point("You decide:", "stop or delete it at any time in Settings, EDGE-OBD analysis.")
     if (!open) Text("The EDGE-OBD cloud is not open yet. Sharing starts when it opens. Until then nothing leaves this phone.", color = Ink.watch)
     Quiet("Read the terms", onClick = terms)
 }
@@ -139,15 +140,14 @@ internal fun PaperDialog(paper: Paper, close: () -> Unit) {
     }
 }
 
-/** The part of "Send trips" for the EDGE-OBD cloud. [open]: false until there is an address to send to. */
+/** The part of "EDGE-OBD analysis" for the EDGE-OBD cloud. [open]: false until there is an address to send to. */
 @Composable
 internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty(), turn: (Boolean) -> Unit, say: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = remember { AppSettings(context) }
     val keys = remember { TokenStore(context, TokenStore.CLOUD) }
-    var haveKey by remember { mutableStateOf(keys.exists) }
-    var asking by remember { mutableStateOf(false) }
+    var haveKey by remember(on) { mutableStateOf(keys.exists) }
     var terms by remember { mutableStateOf(false) }
     var data by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<String?>(null) }
@@ -157,7 +157,6 @@ internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty
 
     Dim("Anonymized on the phone first: no name, no plate, no place, no time of day. Then each trip goes to a private folder of your own and helps to see failures earlier. Videos never go there.")
     if (!open) Dim("The cloud is not open yet. Your choice is kept, and sharing starts when it opens. Until then nothing leaves this phone.")
-    Choice("Share my drives with EDGE-OBD", if (on) "Thank you for sharing!" else "Every finished trip, by itself.", on) { if (it && settings.cloudTerms != CLOUD_TERMS) asking = true else turn(it) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Quiet("How we use your data") { data = true }
         Quiet("Terms", Ink.grey) { terms = true }
@@ -199,12 +198,6 @@ internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty
         if (yes != on) if (yes && settings.cloudTerms != CLOUD_TERMS) {
             if (agreeToCloud(context)) { haveKey = true; turn(true) } else say(settings.lastUpload)
         } else turn(yes)
-    }
-    if (asking) DataDialog(ask = true, open = open) { yes ->
-        asking = false
-        if (yes) {
-            if (agreeToCloud(context)) { haveKey = true; turn(true) } else say(settings.lastUpload)
-        }
     }
     if (emptying) AlertDialog(
         onDismissRequest = { emptying = false },
@@ -313,7 +306,7 @@ internal fun UseText(offer: Boolean, share: Boolean, open: Boolean, change: (Boo
     Text("Edgetastic shows what your car reports. That is information, not a diagnosis. It can be wrong or miss a failure.")
     Text("Watch the road, not the phone. You use it at your own risk and without warranty.")
     if (offer) Card(Ink.cold) {
-        Choice("Share my drives with EDGE-OBD", "Your data is anonymized on this phone first: no name, no plate, no place. It helps to predict failures. Videos never go.", share, change)
+        Choice("Share my drives with EDGE-OBD", "Your data is anonymized on this phone first: no name, no plate, no place. It may help to see failures coming earlier. Videos never go.", share, change)
         if (share && !open) Dim("Starts when the EDGE-OBD cloud opens. Until then nothing leaves this phone.")
         Quiet("How we use your data") { data = true }
     }

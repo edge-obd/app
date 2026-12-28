@@ -79,7 +79,7 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
         }
     }
     fromCloud?.let { (there, trip) ->
-        ReportScreen(titleOf(there), trip, here) { fromCloud = null }
+        ReportScreen(titleOf(there), trip, here, cloudName = there.name) { fromCloud = null }
         return
     }
     if (opened != null) {
@@ -120,6 +120,10 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
         if (message.isNotEmpty()) Text(message, color = Ink.dim, fontSize = 15.sp)
         if (trips?.isEmpty() == true) Text("No trips yet.", Modifier.padding(top = 16.dp), color = Ink.dim, fontSize = 18.sp)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val said = Analysis.now?.takeIf { Analysis.isOn(settings) && it.trips.isNotEmpty() }
+            if (said != null) item(key = "analysis") {
+                AnalysisOfNewest(said, { name -> trips.orEmpty().find { it.cloud?.name == name }?.let(::titleOf) }) { name -> trips.orEmpty().find { it.cloud?.name == name }?.let { opened = it.id } }
+            }
             items(trips.orEmpty(), key = { it.id }) { trip ->
                 TripCard(trip, trip.id in filmed, isThere(trip, inCloud), { opened = trip.id }, {
                     if (trip.id in filmed) toShare = trip else message = shareFiles(context, trip.files)
@@ -210,7 +214,7 @@ private fun DemoTrip(car: CarProfile, here: Boolean) {
         }
     }
     val made = trip
-    if (opened && made != null) return ReportScreen("Simulated drive", made, here) { opened = false }
+    if (opened && made != null) return ReportScreen("Simulated drive", made, here, demo = true) { opened = false }
     Page {
         Card {
             Heading(Signs.ROAD, "Simulated drive", made?.seconds?.let { "${showTime(it)}, made up, not from your car" } ?: "Being made up")

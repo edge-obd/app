@@ -60,11 +60,11 @@ fun monitorName(monitor: Int): String = when (monitor) {
     0x42 -> "rear O2 sensor heater"
     0x81 -> "fuel system"
     0xA1 -> "misfires, all cylinders"
-    in 0xA2..0xA5 -> "misfires, cylinder ${monitor - 0xA1}"
+    in 0xA2..0xA7 -> "misfires, cylinder ${monitor - 0xA1}"
     else -> "monitor %02X".format(java.util.Locale.ROOT, monitor)
 }
 
-private fun textOf(car: CarProfile, one: TestResult) = if (car === Cars.EDGE) EDGE_TESTS[one.monitor * 256 + one.test] else null
+private fun textOf(car: CarProfile, one: TestResult) = if (car === Cars.EDGE || car === Cars.EDGE20) EDGE_TESTS[one.monitor * 256 + one.test] else null
 
 fun testName(car: CarProfile, one: TestResult): String = textOf(car, one)?.name
     ?: (monitorName(one.monitor).replaceFirstChar { it.uppercase() } + ", test %02X".format(java.util.Locale.ROOT, one.test))
@@ -124,6 +124,7 @@ fun savedLines(freeze: FreezeFrame): List<Pair<String, String>> = (freeze.values
     reading.name to when {
         value == null -> DASH
         id == "0103" -> loop(value.toInt())
+        id == "010D" && Units.miles == true -> Units.text("km/h", value)
         id == "010D" -> "${show(value)} km/h (${show(value / KM_PER_MILE)} mph)"
         id == "011F" -> showTime(value)
         else -> valueText(reading.header, value) { short(it!!) }

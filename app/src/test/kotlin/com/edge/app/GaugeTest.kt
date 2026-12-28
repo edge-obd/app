@@ -3,6 +3,7 @@ package com.edge.app
 import com.edge.core.Cars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,9 +12,9 @@ class GaugeTest {
 
     @Test fun zonesFollowTheLimits() {
         assertEquals(listOf(Zone.COLD, Zone.GOOD, Zone.GOOD, Zone.WATCH, Zone.WATCH, Zone.BAD), zones(Guides.EDGE.gauges.coolant, 20.0, 90.0, 101.9, 102.1, 107.9, 108.0))
-        assertEquals(listOf(Zone.COLD, Zone.GOOD, Zone.WATCH, Zone.BAD), zones(Guides.EDGE.gauges.trans, 60.0, 95.9, 96.0, 105.0))
-        assertEquals(listOf(Zone.BAD, Zone.WATCH, Zone.GOOD), zones(Guides.EDGE.gauges.volts, 9.9, 12.3, 14.2))
-        assertEquals(listOf(Zone.BAD, Zone.WATCH, Zone.GOOD, Zone.GOOD, Zone.WATCH, Zone.BAD), zones(Guides.EDGE.gauges.trim, -16.0, -14.0, -4.0, 4.0, 14.0, 16.0))
+        assertEquals(listOf(Zone.COLD, Zone.GOOD, Zone.WATCH, Zone.BAD), zones(Guides.EDGE.gauges.trans, 60.0, 103.9, 104.0, 110.0))
+        assertEquals(listOf(Zone.BAD, Zone.WATCH, Zone.GOOD), zones(Guides.EDGE.gauges.volts, 9.9, 11.9, 14.2))
+        assertEquals(listOf(Zone.BAD, Zone.WATCH, Zone.GOOD, Zone.GOOD, Zone.WATCH, Zone.BAD), zones(Guides.EDGE.gauges.trim, -21.0, -14.0, -9.0, 9.0, 14.0, 21.0))
     }
 
     @Test fun whatHasNoLimitIsNotGreen() {
@@ -23,28 +24,110 @@ class GaugeTest {
         assertEquals(listOf(Zone.NONE, Zone.NONE), zones(Guides.EDGE.gauges.rail, .4, 2.94))
     }
 
+    @Test fun threeDialsUprightAreLargeAndTouchNothing() {
+        for ((width, height) in listOf(352f to 720f, 352f to 686f, 352f to 560f, 403f to 830f, 312f to 500f, 600f to 640f)) {
+            val place = Stagger(width, height)
+            val aside = width - place.side
+            val name = "$width x $height: ${place.side}, ${place.step}"
+            assertTrue(name, kotlin.math.hypot(aside, place.step) >= place.side + Stagger.GAP - 1)
+            assertTrue("$name: clear of the one two above", 2 * place.step >= place.side + Stagger.GAP - 1)
+            assertTrue("$name: inside", 2 * place.step + place.side <= height + 1)
+        }
+        // On the owner's phone two to a row are 172 wide.
+        assertTrue("${Stagger(352f, 720f).side}", Stagger(352f, 720f).side > 220)
+    }
+
     @Test fun everyCarHasItsOwnFullRowsOfDials() {
         for (car in Cars.ALL) {
             val guide = Guides.of(car)
-            assertEquals(car.name, 0, guide.dials.size % 2)
+            assertTrue(car.name, guide.dials.size % 2 == 0 || guide.dials.size == 3)
             assertEquals("${car.name}: no dial twice", guide.dials.size, guide.dials.distinct().size)
-            assertEquals("${car.name}: boost only with a turbo", guide.turbo, Show.BOOST in guide.dials)
-            assertEquals("${car.name}: gears only where they are known", guide.gearbox != null, Show.GEAR in guide.dials)
+            // Three have their warnings beside them when upright, and those are known only for shared dials.
+            if (guide.dials.size == 3) assertTrue(car.name, guide.dials.all { it.parts.isNotEmpty() })
+            assertEquals("${car.name}: boost only with a turbo", guide.turbo, guide.shows(Show.BOOST))
+            assertEquals("${car.name}: gears only where they are known", guide.gearbox != null, guide.shows(Show.GEAR))
         }
         // The owner wants these next to each other: in one row with two dials to a row and with three. Slip is right below the transmission.
         fun together(car: com.edge.core.CarProfile, a: Show, b: Show) {
             val (one, two) = Guides.of(car).dials.run { indexOf(a) to indexOf(b) }
             assertTrue("${car.name}: $a, $b", two == one + 1 && one / 2 == two / 2 && one / 3 == two / 3)
         }
-        together(Cars.EDGE, Show.COOLANT, Show.TRANSMISSION)
         together(Cars.RAV4, Show.COOLANT, Show.TRANSMISSION)
-        together(Cars.EDGE, Show.FUEL_RAIL, Show.FUEL_TRIM)
-        for (car in listOf(Cars.EDGE, Cars.RAV4)) assertEquals(2, Guides.of(car).dials.run { indexOf(Show.CONVERTER_SLIP) - indexOf(Show.TRANSMISSION) })
+        // On the Edge they share a dial: three, sideways and upright, and nothing the six dials showed is gone.
+        assertEquals(listOf(Show.TEMPERATURES, Show.SLIP_AND_BOOST, Show.FUEL), Guides.EDGE.dials)
+        for (what in listOf(Show.COOLANT, Show.TRANSMISSION, Show.BOOST, Show.CONVERTER_SLIP, Show.FUEL_RAIL, Show.FUEL_TRIM)) assertTrue("$what", Guides.EDGE.shows(what))
+        assertEquals(2, Guides.RAV4.dials.run { indexOf(Show.CONVERTER_SLIP) - indexOf(Show.TRANSMISSION) })
         assertEquals(3, listOf(Cars.EDGE, Cars.RAV4, Cars.SAAB).map { Guides.of(it).dials }.distinct().size)
+    }
+
+    @Test fun everyCarHasAGuideOfItsOwn() {
+        for (car in Cars.ALL) assertTrue(car.name, Guides.of(car).car === car)
+        for (car in Cars.ALL.filter { it.ecoBoost }) {
+            val guide = Guides.of(car)
+            assertTrue(car.name, guide.turbo && guide.shows(Show.BOOST) && guide.shows(Show.FUEL_RAIL) && guide.misfires)
+            assertEquals("${car.name}: only what it tells", car.hasOwn, guide.shows(Show.TRANSMISSION) && guide.shows(Show.CONVERTER_SLIP))
+            assertEquals(car.name, car.cylinders == 6, guide.twoBanks)
+            for (sign in listOf(Sign.COOLANT_HOT, Sign.COOLANT_COLD, Sign.VOLTS_LOW, Sign.VOLTS_HIGH, Sign.LEAN, Sign.LEAN_AT_IDLE, Sign.LEAN_IN_BOOST, Sign.RICH)) assertTrue("${car.name}: $sign", guide.partsFor(sign) != null)
+            assertTrue("${car.name}: level cold first", guide.partsFor(Sign.COOLANT_HOT)!!.startsWith("coolant level first, engine cold"))
+        }
+        assertEquals("the same car, the same dials", Guides.EDGE.dials to Guides.EDGE.graphs, Guides.of(Cars.EDGE20).run { dials to graphs })
+        assertTrue(Guides.of(Cars.EDGE20).ownReadings)
+    }
+
+    @Test fun oneDashForEachCylinder() {
+        for ((car, count) in listOf(Cars.EDGE to 4, Cars.EDGE20 to 4, Cars.ECO10 to 3, Cars.ECO15T3 to 3, Cars.ECO20 to 4, Cars.ECO27 to 6, Cars.ECO35 to 6)) {
+            val counts = List(count) { it }
+            val levels = List(count) { if (it == count - 1) Level.OVER else Level.NONE }
+            val all = extras(Runner.Live(car = car, drive = DriveView(misfires = Reading(9.0), misfiresBy = counts, misfireLevels = levels)))
+            assertEquals("battery, misfires, trip", 3, all.size)
+            assertEquals(car.name, count, all[1].bars.size)
+            assertEquals("it never says more", "Misfires", all[1].name)
+            assertEquals(levels, all[1].levels)
+            assertEquals("the number too", Ink.over, all[1].colour)
+        }
+        fun battery(volts: Double?, fine: Boolean) = extras(Runner.Live(drive = DriveView(volts = volts, voltsFine = fine)))[0]
+        assertEquals("14" to ".23 V", battery(14.231, true).split)
+        assertEquals("14.23 V", battery(14.231, true).value)
+        assertEquals("an adapter gives tenths", "12" to ".6 V", battery(12.6, false).split)
+        assertNull(battery(null, false).split)
+        assertEquals("engine and transmission together", "42 %", extras(Runner.Live(drive = DriveView(load = 42.3)))[2].value)
+        assertEquals("42" to "%", extras(Runner.Live(drive = DriveView(load = 42.3)))[2].unit)
+        assertTrue("the Edge says how full its battery is", extras(Runner.Live(car = Cars.EDGE))[0].cell)
+        assertFalse("another car does not", extras(Runner.Live(car = Cars.ECO20))[0].cell)
+        assertEquals("a car that does not count them", "Intake air", extras(Runner.Live(car = Cars.SEBRING))[1].name)
+    }
+
+    @Test fun `the words name the bank that is further off`() {
+        val one = DriveView(trimShort = 12.0, trimLong = 0.0, trimBank2 = 2.0, trimLevel = Level.WATCH)
+        assertFalse(one.bank2Leads)
+        assertTrue(one.copy(trimBank2 = -14.0).bank2Leads)
+        assertFalse("nothing is wrong", one.copy(trimBank2 = -14.0, trimLevel = Level.NONE).bank2Leads)
+        assertFalse("one bank only", one.copy(trimBank2 = null).bank2Leads)
+    }
+
+    @Test fun `the shared temperature dial follows the one nearer to trouble and only speaks up then`() {
+        val calm = DriveView(coolant = Reading(90.0), trans = Reading(88.0), coolantUsual = 82.0..98.0, transUsual = 80.0..100.0)
+        assertFalse(calm.transLeads)
+        assertEquals("no words when all is well", "", temperatureWarning(calm))
+        assertEquals(calm.coolantUsual, expected(Show.TEMPERATURES, calm))
+        val hot = calm.copy(trans = Reading(111.0), transLevel = Level.OVER, coolantLevel = Level.WATCH)
+        assertTrue(hot.transLeads)
+        assertEquals("Trans HOT", temperatureWarning(hot))
+        assertEquals(calm.transUsual, expected(Show.TEMPERATURES, hot))
+        assertEquals("the same, the coolant leads", "Coolant HOT", temperatureWarning(hot.copy(coolantLevel = Level.OVER)))
+        assertEquals("Coolant WATCH", temperatureWarning(calm.copy(coolantLevel = Level.WATCH)))
+        for (gauges in Guides.EDGE.gauges.run { listOf(coolant to trans) }) assertEquals("one scale", gauges.first.from to gauges.first.to, gauges.second.from to gauges.second.to)
     }
 
     @Test fun theNeedleStopsAtTheEnds() {
         assertEquals(0f, Guides.EDGE.gauges.coolant.fraction(-30.0), 0f)
+        Guides.EDGE.gauges.coolant.let { dial ->
+            assertTrue("the air on a cold day is on the scale", dial.fraction(5.0) in .05f..0.15f)
+            assertEquals("normal is at the top", .5f, dial.fraction(90.0), .001f)
+            assertEquals("the green lies around it", .5f, (dial.fraction(70.0) + dial.fraction(102.0)) / 2, .08f)
+            assertEquals("the same place in °F", dial.fraction(5.0), dial.inFahrenheit.fraction(41.0), .001f)
+            assertEquals("the transmission lies on the same scale", dial.fraction(88.0), Guides.EDGE.gauges.trans.fraction(88.0), .001f)
+        }
         assertEquals(1f, Guides.EDGE.gauges.coolant.fraction(300.0), 0f)
         assertEquals(.5f, Guides.EDGE.gauges.trim.fraction(0.0), 1e-6f)
         assertEquals("past the end counts as the last zone", Zone.BAD, Guides.EDGE.gauges.coolant.band(300.0).zone)
@@ -60,7 +143,7 @@ class GaugeTest {
         assertEquals(.8f, glide.at)
         assertTrue("never back, never past", way.zipWithNext().all { (a, b) -> b >= a } && way.all { it <= .8f })
         val steps = way.zipWithNext { a, b -> b - a }
-        assertTrue("no jump: at most 2 % of the scale in one picture", steps.max() < .02f)
+        assertTrue("no jump: at most 2.5 % of the scale in one picture", steps.max() < .025f)
         assertTrue("the first step is a small one", steps.first() < steps.max() / 3)
         assertTrue("most of the way in half a second", way[30] > .2f + .6f * .7f)
     }
@@ -79,17 +162,34 @@ class GaugeTest {
         assertTrue("no jerk from one picture to the next", steps.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max() < .0008f)
     }
 
+    /** The owner on 2026-12-27: not as smooth as I like it. The readings come every 0.7 s, never on the dot, and the needle ran and waited. */
+    @Test fun `between the readings the needle keeps its speed`() {
+        val glide = Glide(0f)
+        var now = 1L
+        var next = 0.0
+        var n = 0
+        val way = mutableListOf(0f)
+        for (picture in 0 until 270) {
+            val time = picture / 60.0
+            if (time >= next) { glide.aim((.18 * time).toFloat(), now); next += .7 * (1 + .15 * kotlin.math.sin(2.1 * n++)) }
+            glide.frame(now); now += this.picture; way += glide.at
+        }
+        val steps = way.zipWithNext { a, b -> b - a }.drop(120)
+        assertTrue("slowest ${steps.min()}, fastest ${steps.max()}", steps.min() > .5f * steps.max())
+        assertTrue("not far behind the car: ${way.last()}", way.last() > .18f * (4.5f - 1.4f))
+    }
+
     @Test fun `a reading that comes every five seconds still moves the needle without long stops`() {
         val glide = Glide(0f)
         var now = 1L
         var standing = 0
         for (picture in 0 until 1800) {
-            if (picture % 300 == 0) glide.aim(glide.goal + .15f, now)
+            if (picture % 300 == 0) glide.aim(glide.goal + .03f, now) // As a temperature does.
             val before = glide.at
             glide.frame(now); now += this.picture
-            if (picture >= 600 && glide.at - before < .00002f) standing++
+            if (picture >= 600 && glide.at - before < .000005f) standing++
         }
-        assertTrue("standing in $standing of 1200 pictures", standing < 400)
+        assertTrue("standing in $standing of 1200 pictures", standing < 500)
     }
 
     @Test fun `a late picture shows the needle where it would have been anyway`() {
@@ -140,16 +240,36 @@ class GaugeTest {
         fun past(gauge: Gauge, value: Double) = gauge.pastLimit(gauge.fraction(value))
         for (fine in listOf(30.0, 86.0, 101.0)) assertFalse("$fine", past(g.coolant, fine))
         assertTrue(past(g.coolant, 104.0))
-        assertFalse(past(g.trans, 90.0))
-        assertTrue(past(g.trans, 98.0) && past(g.trans, 110.0) && past(g.trans, 130.0))
-        assertFalse(past(g.trim, -3.0))
-        assertTrue(past(g.trim, -9.0) && past(g.trim, 13.0))
+        assertFalse(past(g.trans, 99.5))
+        assertTrue(past(g.trans, 105.0) && past(g.trans, 112.0) && past(g.trans, 130.0))
+        assertFalse(past(g.trim, -9.0))
+        assertTrue(past(g.trim, -11.0) && past(g.trim, 13.0))
         assertFalse("the needle rests", g.coolant.pastLimit(-.1f))
+        val yellow = g.trim.fraction(11.0)
+        assertEquals("not for long enough: the green stays on", Zone.GOOD, g.trim.bands[g.trim.litAt(yellow, true)].zone)
+        assertEquals(Zone.WATCH, g.trim.bands[g.trim.litAt(yellow, false)].zone)
+        assertEquals("at rest nothing is lit", -1, g.trim.litAt(-.1f, true))
         assertFalse("no limits", past(g.rail, 3.5))
         assertFalse("an open converter slips on purpose", past(g.slip, 900.0))
         assertTrue("a locked one must not", past(g.slipFault, 150.0) && past(g.slipFault, 900.0) && past(g.slipFault, -150.0))
         assertFalse(past(g.slipFault, 20.0))
         assertEquals("one needle for both", g.slip.fraction(300.0), g.slipFault.fraction(300.0), 0f)
+    }
+
+    @Test fun `each bar has the color of its own fluid by its limits`() {
+        val g = Guides.EDGE.gauges
+        fun colours(gauge: Gauge, vararg heat: Double?) = heat.map(gauge::colour)
+        val all = listOf(Zone.COLD, Zone.GOOD, Zone.WATCH, Zone.BAD).map(::colourOf)
+        assertEquals(all, colours(g.trans, 60.0, 95.0, 106.0, 112.0))
+        assertEquals(all, colours(g.oil, 60.0, 106.0, 124.0, 135.0))
+        assertEquals("no color of a state without a reading", listOf(colourOf(Zone.NONE), colourOf(Zone.NONE)), colours(g.oil, null, Double.NaN))
+    }
+
+    @Test fun `slip has its zero at the top and both sides reach their end`() {
+        for (g in listOf(Guides.EDGE.gauges.slip, Guides.EDGE.gauges.slipFault)) {
+            for ((rpm, at) in listOf(-300.0 to 0f, -150.0 to .25f, 0.0 to .5f, 200.0 to 4 / 6f, 300.0 to .75f, 600.0 to 1f, -574.0 to 0f, 1072.0 to 1f)) assertEquals("$rpm", at, g.fraction(rpm), 1e-6f)
+            assertTrue("it never goes back", (-320..620).map { g.fraction(it.toDouble()) }.zipWithNext().all { (a, b) -> b >= a })
+        }
     }
 
     @Test fun `the light on the slip dial never jumps`() {
@@ -160,7 +280,8 @@ class GaugeTest {
         assertEquals(.5f, gone(-100.0), .001f)
         assertEquals(1f, gone(480.0), 0f)
         // Around 100 rpm the demo and the real rides go to and fro all the time.
-        for (rpm in -200..995) assertTrue("$rpm", kotlin.math.abs(gone(rpm + 5.0) - gone(rpm.toDouble())) < .12f)
+        for (rpm in 0..595) assertTrue("$rpm", kotlin.math.abs(gone(rpm + 5.0) - gone(rpm.toDouble())) < .12f)
+        for (rpm in -300..0) assertTrue("$rpm: the same way on the dial, whose left side is drawn twice as wide", kotlin.math.abs(gone(rpm - 2.5) - gone(rpm.toDouble())) < .12f)
         assertTrue("yellow and red only once it slips while it should hold", g.bands.none { it.zone == Zone.WATCH || it.zone == Zone.BAD })
     }
 

@@ -6,6 +6,7 @@ import com.edge.core.TroubleCodes
 import java.io.File
 import java.io.IOException
 import kotlin.math.abs
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -37,7 +38,7 @@ enum class Metric(
 }
 
 /** What one trip adds to the picture. */
-class TripSummary(val id: String, val startMillis: Long?, val km: Double, val odometerKm: Double?, val values: Map<Metric, Double>, val codes: TroubleCodes?, val battery: BatteryWatch? = null)
+class TripSummary(val id: String, val startMillis: Long?, val km: Double, val odometerKm: Double?, val values: Map<Metric, Double>, val codes: TroubleCodes?, val battery: BatteryWatch? = null, val notes: TurboNotes? = null)
 
 /** How one [metric] developed. [level] is WATCH only when the newest trips are clearly worse than the ones before. */
 class MetricTrend(
@@ -54,7 +55,21 @@ const val TRIPS_FOR_TREND = 2 * NEWEST
 /** Compared with the first trips and not with all before: a slow change would drag that average along and hide. */
 const val FIRST_TRIPS = 10
 
-private fun middle(values: List<Double>): Double = values.sorted().let { (it[it.size / 2] + it[(it.size - 1) / 2]) / 2 }
+internal fun middle(values: List<Double>): Double = values.sorted().let { (it[it.size / 2] + it[(it.size - 1) / 2]) / 2 }
+
+/** The newest trips and the first ones of [points], which are in order. Null while there are too few. */
+internal fun nowAndBefore(points: List<Double>): Pair<Double, Double>? {
+    if (points.size < TRIPS_FOR_TREND) return null
+    val newest = if (points.size >= FIRST_TRIPS + NEWEST_OF_MANY) NEWEST_OF_MANY else NEWEST
+    return middle(points.takeLast(newest)) to middle(points.dropLast(newest).take(FIRST_TRIPS))
+}
+
+/** How much worse [now] is than [before], in the unit of the [metric]. Below zero it got better. */
+internal fun worseBy(metric: Metric, now: Double, before: Double): Double = when (metric.upIsWorse) {
+    null -> abs(now) - abs(before)
+    true -> now - before
+    false -> before - now
+}
 
 /** Compares the newest trips with the first ones. It says nothing about when a part will fail. */
 fun trendsOf(trips: List<TripSummary>): List<MetricTrend> {
@@ -62,19 +77,14 @@ fun trendsOf(trips: List<TripSummary>): List<MetricTrend> {
     return Metric.entries.mapNotNull { metric ->
         val points = inOrder.mapNotNull { it.values[metric] }
         if (points.isEmpty()) return@mapNotNull null
-        fun say(value: Double) = "${show(value, metric.decimals, signed = metric.upIsWorse == null)} ${metric.unit}".trim()
-        if (points.size < TRIPS_FOR_TREND) {
+        fun say(value: Double) = Units.text(metric.unit, value, metric.decimals, signed = metric.upIsWorse == null)
+        val both = nowAndBefore(points)
+        if (both == null) {
             val trips1 = if (points.size == 1) "1 trip" else "${points.size} trips"
             return@mapNotNull MetricTrend(metric, points, "Last ${say(points.last())}. $trips1 so far, a trend needs $TRIPS_FOR_TREND.", Level.NONE)
         }
-        val newest = if (points.size >= FIRST_TRIPS + NEWEST_OF_MANY) NEWEST_OF_MANY else NEWEST
-        val now = middle(points.takeLast(newest))
-        val before = middle(points.dropLast(newest).take(FIRST_TRIPS))
-        val worse = when (metric.upIsWorse) {
-            null -> abs(now) - abs(before)
-            true -> now - before
-            false -> before - now
-        }
+        val (now, before) = both
+        val worse = worseBy(metric, now, before)
         val changed = abs(now - before) >= metric.step
         // From lean to rich or back: no further from zero, and still a big change.
         val jumped = metric.upIsWorse == null && now * before < 0 && abs(now - before) >= 2 * metric.step
@@ -129,6 +139,20 @@ fun batteryLines(trips: List<TripSummary>, day: (Long?) -> String): List<String>
         "${day(trip.startMillis)}: $charge, ${trip.battery.days?.let { "$it days in the car" } ?: "age not told"}."
     }
 
+/** What is null is left out. */
+internal fun keptNotes(notes: TurboNotes): JSONObject = JSONObject().put("cold", notes.coldStart).put("misfires", notes.misfires?.let { JSONArray(it) }).put("misfiresCold", notes.misfiresCold?.let { JSONArray(it) })
+    .put("fuelFrom", notes.fuelFrom).put("fuelTo", notes.fuelTo).put("octane", notes.octane).put("knocks", notes.knocks)
+    .put("chargeOver", notes.chargeOver).put("oilTop", notes.oilTop).put("told", JSONArray(notes.told.sorted()))
+
+internal fun notesOf(kept: JSONObject): TurboNotes {
+    fun number(name: String) = if (kept.has(name)) kept.getDouble(name) else null
+    fun counts(name: String) = kept.optJSONArray(name)?.let { all -> List(all.length()) { all.getInt(it) } }
+    return TurboNotes(
+        if (kept.has("cold")) kept.getBoolean("cold") else null, counts("misfires"), counts("misfiresCold"), number("fuelFrom"), number("fuelTo"), number("octane"),
+        number("knocks")?.toInt(), number("chargeOver"), number("oilTop"), kept.getJSONArray("told").let { all -> (0 until all.length()).mapTo(HashSet()) { all.getString(it) } },
+    )
+}
+
 /** Trips do not change once finished, so the slow reading of each is done once and kept in [cache]. */
 class Health(private val store: TripStore, private val cache: File) {
     /** Slow the first time. [progress] is told how many of the trips are done. */
@@ -153,19 +177,19 @@ class Health(private val store: TripStore, private val cache: File) {
         } ?: try {
             val report = reportOf(trip.csv)
             JSONObject().put("km", report.km).put("odometer", report.odometerKm ?: JSONObject.NULL)
-                .put("values", JSONObject(report.values.mapKeys { it.key.name })).also { kept.writeText(it.toString()) }
+                .put("values", JSONObject(report.values.mapKeys { it.key.name })).put("notes", report.notes?.let(::keptNotes)).also { kept.writeText(it.toString()) }
         } catch (e: IOException) {
             return null // Not readable, or the storage is full. The other trips still count.
         }
         val values = told.getJSONObject("values")
         return TripSummary(
             trip.id, trip.startMillis, told.getDouble("km"), if (told.isNull("odometer")) null else told.getDouble("odometer"),
-            Metric.entries.filter { values.has(it.name) }.associateWith { values.getDouble(it.name) }, codesOf(trip.info), batteryOf(trip.info),
+            Metric.entries.filter { values.has(it.name) }.associateWith { values.getDouble(it.name) }, codesOf(trip.info), batteryOf(trip.info), told.optJSONObject("notes")?.let(::notesOf),
         )
     }
 
     private companion object {
         /** A new number here makes every trip be read again. */
-        const val KEPT = ".health2.json"
+        const val KEPT = ".health3.json"
     }
 }

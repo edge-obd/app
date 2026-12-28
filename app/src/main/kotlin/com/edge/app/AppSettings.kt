@@ -3,9 +3,11 @@ package com.edge.app
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import com.edge.core.DriveLine
 import com.edge.core.CarProfile
 import com.edge.core.Cars
 import com.edge.core.EngineSettings
+import com.edge.core.LiveState
 
 /** Where finished trips go. */
 enum class SendTo { CLOUD, GITHUB, SERVER }
@@ -14,19 +16,95 @@ enum class SendTo { CLOUD, GITHUB, SERVER }
 class AppSettings(context: Context) {
     private val saved = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** The car the adapter is plugged into. */
+    init {
+        // Until 0.10.31 the car was only written down when another one was picked. A phone that was in use before keeps the Edge as its start.
+        synchronized(AppSettings) {
+            if (!saved.contains("car_rule")) saved.edit().apply { if (saved.all.isNotEmpty() && !saved.contains("car")) putString("car", Cars.EDGE.id) }.putInt("car_rule", 1).apply()
+        }
+    }
+
+    /** The car the adapter is plugged into: the one found or picked last. Before the first one it can be any. */
     var car: CarProfile
-        get() = Cars.byId(saved.getString("car", null))
+        get() = saved.getString("car", null)?.let(Cars::byId) ?: if (autoCar) Cars.ANY else Cars.EDGE
         set(value) = saved.edit().putString("car", value.id).apply()
+
+    /** Asks the car what it is at the start of each trip, see [EngineSettings.readType]. Off once the owner picked one from the list. */
+    var autoCar: Boolean
+        get() = saved.getBoolean("auto_car", true)
+        set(value) = saved.edit().putBoolean("auto_car", value).apply()
+
+    /** Model and year as the car told them, such as "2017 Ford Edge 2.0L". Null: not told, or picked from the list. */
+    val foundName: String? get() = saved.getString("found_name", null)
+
+    /** The car was asked and nobody knows yet what it is: the owner is asked to pick it. */
+    val carUnknown: Boolean get() = saved.getBoolean("car_unknown", false)
+
+    /** The owner's own pick. It stays until the car is to be asked again. */
+    fun pick(one: CarProfile) = saved.edit().putString("car", one.id).putBoolean("auto_car", false).remove("found_name").remove("gears_fit").putBoolean("car_unknown", false).apply()
+
+    /** The gears the car told are those of the transmission we expect. Only the Edge of 2015 to 2018 tells them. */
+    val gearsFit: Boolean get() = saved.getBoolean("gears_fit", false)
+
+    private val gears = HashSet<Int>()
+
+    private fun hearGears(state: LiveState) {
+        if (gearsFit || foundName?.let(DriveLine::gearbox)?.startsWith("6F35") != true) return
+        state.latest["221E19"]?.let(DriveLine::gearOf6F35)?.let(gears::add)
+        if (gears.size >= 3) saved.edit().putBoolean("gears_fit", true).apply()
+    }
+
+    /** Keeps what the engine found out. It tells the same several times a second, so only news is written. */
+    fun learn(state: LiveState) {
+        val now = state.car ?: return
+        if (!autoCar) return
+        val name = state.foundName
+        if (name != null) {
+            if (car !== now || foundName != name || carUnknown) {
+                gears.clear()
+                saved.edit().putString("car", now.id).putString("found_name", name).remove("gears_fit").putBoolean("car_unknown", false).apply()
+            }
+            hearGears(state)
+        } else if (state.typeUnknown) {
+            if (foundName != null && car === now) return // It told on an earlier drive. One missed answer is no reason to ask the owner.
+            if (car !== now || !carUnknown) saved.edit().putString("car", now.id).remove("found_name").remove("gears_fit").putBoolean("car_unknown", true).apply()
+        }
+    }
+
+    /** What the demo drives. Before the first real car it is the Edge, which shows the most. */
+    val demoCar: CarProfile get() = if (saved.contains("car")) car else Cars.EDGE
 
     /** The paired Bluetooth adapter to use when no cable is in. Null: cable only. */
     var bluetooth: Paired?
         get() = saved.getString("bluetooth_address", null)?.let { Paired(saved.getString("bluetooth_name", null).orEmpty(), it) }
         set(value) = saved.edit().putString("bluetooth_address", value?.address).putString("bluetooth_name", value?.name).apply()
 
+    var fahrenheit: Boolean
+        get() = saved.getBoolean("fahrenheit", false)
+        set(value) = saved.edit().putBoolean("fahrenheit", value).apply()
+
+    /** Null: never chosen, see [Units]. */
+    var miles: Boolean?
+        get() = if (saved.contains("miles")) saved.getBoolean("miles", false) else null
+        set(value) = saved.edit().apply { if (value == null) remove("miles") else putBoolean("miles", value) }.apply()
+
     var fordReads: Boolean
         get() = saved.getBoolean("ford_reads", true)
         set(value) = saved.edit().putBoolean("ford_reads", value).apply()
+
+    /** Asks the car less, see [EngineSettings.light]. The owner's wish of 2026-12-27. */
+    var light: Boolean
+        get() = saved.getBoolean("light", true)
+        set(value) = saved.edit().putBoolean("light", value).apply()
+
+    /** Asks GitHub about once a day whether there is a newer version. */
+    var updates: Boolean
+        get() = saved.getBoolean("updates", true)
+        set(value) = saved.edit().putBoolean("updates", value).apply()
+
+    /** When it last looked, by the phone's clock. 0: never. */
+    var updateLooked: Long
+        get() = saved.getLong("update_looked", 0)
+        set(value) = saved.edit().putLong("update_looked", value).apply()
 
     /** Goes on watching for the car after it was parked, and after the phone was restarted. */
     var autoRecord: Boolean
@@ -131,5 +209,7 @@ class AppSettings(context: Context) {
         return { saved.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    fun engine() = EngineSettings(fordReads = fordReads, car = car)
+    fun engine() = EngineSettings(fordReads = fordReads, light = light, car = car, readType = autoCar, engineOffMinutes = if (autoRecord) 2.0 else 10.0, codesOnNews = true, recall = true) // Long enough for a stop at a pump or a crossing.
+
+    private companion object // Only held while the car of an older version is taken over.
 }

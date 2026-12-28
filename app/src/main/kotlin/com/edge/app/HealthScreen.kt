@@ -2,15 +2,19 @@ package com.edge.app
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,9 +24,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,6 +39,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -45,6 +54,7 @@ import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -57,9 +67,10 @@ fun HealthScreen(live: Runner.Live) {
         // Made up, in a file of its own. The owner's trips and service list are not even opened.
         val now = remember(car) { System.currentTimeMillis() }
         val log = remember(car) { demoService(File(context.cacheDir, "demo-service.json"), now) }
-        HealthView(car, remember(car) { demoTrips(car, now) }, log, remember { CodeBook(context) }, now, "Made-up trips. Yours come back when the demo stops.")
+        HealthView(car, remember(car) { demoTrips(car, now) }, log, remember { CodeBook(context) }, now, "SIMULATED: made-up trips. Yours come back when the demo stops.", said = if (Analysis.covers(car)) remember { demoFeedback() } else null) { LookAtCard(lookAt(live.scenario?.name, car), live.scenario?.name) }
         return
     }
+    val settings = remember { AppSettings(context) }
     var trips by remember(car) { mutableStateOf<List<TripSummary>?>(null) }
     var done by remember(car) { mutableStateOf("") }
     LaunchedEffect(car, live.state.tripId) {
@@ -69,19 +80,27 @@ fun HealthScreen(live: Runner.Live) {
     }
     val known = trips
     if (known == null) Page { Card { Heading(Signs.PULSE, "Reading your trips", done) } }
-    else HealthView(car, known, remember(car) { ServiceLog(serviceFile(context, car)) }, remember { CodeBook(context) })
+    else HealthView(car, known, remember(car) { ServiceLog(serviceFile(context, car)) }, remember { CodeBook(context) }, said = Analysis.now?.takeIf { Analysis.covers(car) && Analysis.isOn(settings) })
 }
 
 fun serviceFile(context: Context, car: CarProfile) = File(context.filesDir, "service-${car.id}.json")
 
 @Composable
-fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), hint: String = "") {
-    val trends = remember(trips) { trendsOf(trips) }
+fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), hint: String = "", said: Feedback? = null, first: @Composable () -> Unit = {}) {
+    val trends = remember(trips, Units.fahrenheit) { trendsOf(trips) }
     val history = remember(trips) { codeHistoryOf(trips) }
     var changes by remember { mutableIntStateOf(0) } // The service list was changed.
     val miles = remember(changes, trips) { mileageOf(log.odometer, trips) }
-    val due = remember(changes, trips) { log.services.map { dueOf(it, miles?.miles, now) } }
+    val due = remember(changes, trips, Units.odometer) { log.services.map { dueOf(it, miles?.miles, now) } }
+    val eco = remember(car, trips, trends, Units.fahrenheit) { ecoBoostCheck(car, trips, trends) }
+    val wear = remember(trends, eco) { wearOf(trends, eco) }
+    // Brakes, tires and filters tell nothing: only the mileage of what the owner entered can stand for them.
+    val byMiles = remember(changes, trips) { log.services.mapNotNull { service -> usedOf(service, miles?.miles, now)?.let { service.name to it } } }
     Page {
+        first()
+        if (wear.isNotEmpty() || byMiles.isNotEmpty()) WearCard(wear, byMiles, hint)
+        if (eco.isNotEmpty()) EcoBoostCard(eco, hint)
+        if (said != null) AnalysisOverTrips(said)
         Overview(trends, history, due, trips.size, hint)
         ServicePart(log, miles, due, now) { changes++ }
         Section("Trends")
@@ -92,6 +111,130 @@ fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book:
         Section("Trouble codes over time")
         CodesOverTime(history, car, book)
     }
+}
+
+/** Only in the demo: what the owner of a car like the one on the Drive page would look at, the first thing first. */
+@Composable
+internal fun LookAtCard(look: LookAt, scenario: String?) {
+    val colour = colourOf(look.level)
+    Card(colour.takeIf { look.steps.isNotEmpty() }) {
+        val many = look.steps.size
+        Heading(if (many == 0) Signs.CHECK else Signs.WRENCH, if (many == 0) "Nothing to look at" else "$many things to look at", "Demo: ${scenario ?: "the whole drive"}", colour)
+        Text(look.sees, color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp)
+        look.steps.forEachIndexed { i, step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${i + 1}", Modifier.width(16.dp), color = colour, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                Text(step, Modifier.weight(1f), color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp)
+            }
+        }
+        Dim(if (many == 0) "SIMULATED. Swipe up on the Drive page for the next scenario." else "SIMULATED. Places to look, in this order. Early signs, not a diagnosis.")
+    }
+}
+
+/** How far each part has moved from the first trips of this car. The owner's wish of 2026-12-27: to see the wear of the parts. */
+@Composable
+internal fun WearCard(parts: List<PartWear>, byMiles: List<Pair<String, Float>>, hint: String = "") {
+    val worst = parts.maxOfOrNull { it.level } ?: Level.NONE
+    Card(colourOf(worst).takeIf { worst != Level.NONE }) {
+        Heading(Signs.WRENCH, "Wear of the parts", if (parts.isEmpty()) "By mileage" else wearSummary(parts), if (parts.all { it.share == null }) Ink.cold else colourOf(worst))
+        if (hint.isNotEmpty()) Dim(hint)
+        for (one in parts) WearRow(one)
+        for ((name, used) in byMiles) Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            WearLine(signOf(name), name, "${(used * 100).roundToInt()} % of its interval", if (used >= 1) Ink.over else Ink.grey)
+            Bar(used, if (used >= 1) Ink.over else Ink.grey)
+        }
+        Dim("Signs of wear against your own first trips, not the life that is left. Brakes, tires and filters have no reading: enter them under Service.")
+    }
+}
+
+@Composable
+private fun WearLine(sign: ImageVector, name: String, words: String, colour: Color) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Badge(sign, colour, 28.dp)
+    Text(name, Modifier.weight(1f), color = Ink.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
+    Text(words, color = colour, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+}
+
+/** Opens on a tap. */
+@Composable
+private fun WearRow(one: PartWear) {
+    var open by rememberSaveable(one.part) { mutableStateOf(false) }
+    val colour = if (one.share == null) Ink.cold else colourOf(one.level)
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Open" else "Closed" },
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        WearLine(signOf(one.part), one.part.title, one.words, colour)
+        Bar(one.share ?: 0f, colour)
+        if (open) {
+            Dim(one.text)
+            Text("${one.part.shows} ${one.part.first}", color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+    }
+}
+
+private fun signOf(part: WearPart): ImageVector = when (part) {
+    WearPart.PLUGS -> Signs.SPARK
+    WearPart.TURBO -> Signs.GAUGE
+    WearPart.PUMP -> Signs.FUEL
+    WearPart.INJECTORS -> Signs.DROP
+    WearPart.COOLING -> Signs.THERMO
+    WearPart.TRANSMISSION -> Signs.COG
+    WearPart.BATTERY -> Signs.BATTERY
+    WearPart.ALTERNATOR -> Signs.BOLT
+}
+
+/** What matters for a small turbo engine, the most urgent first. The states come from [ecoBoostCheck]. [hint]: that the trips are made up. */
+@Composable
+internal fun EcoBoostCard(lines: List<EcoLine>, hint: String = "") {
+    val worst = lines.minOf { it.state }
+    Card(colourOf(worst).takeIf { worst < EcoState.FINE }) {
+        Heading(Signs.ENGINE, "EcoBoost check", ecoSummary(lines), colourOf(worst))
+        if (hint.isNotEmpty()) Dim(hint)
+        for (line in lines) EcoRow(line)
+        Dim("Early signs, not a diagnosis. The limits are provisional. Tap a line for what it means and where to look first.")
+    }
+}
+
+/** Opens on a tap. */
+@Composable
+private fun EcoRow(line: EcoLine) {
+    var open by rememberSaveable(line.topic) { mutableStateOf(false) }
+    val colour = colourOf(line.state)
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Open" else "Closed" },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Badge(signOf(line.topic), colour, 32.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(line.topic.title, color = Ink.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
+            Text(line.words, color = colour, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+            Dim(line.text)
+            if (open) {
+                Text(line.topic.means, color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+                Text("Look first: ${line.topic.first}", color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+            }
+        }
+        Icon(Signs.DOWN, null, Modifier.size(20.dp).rotate(if (open) 180f else 0f), tint = Ink.dim)
+    }
+}
+
+private fun colourOf(state: EcoState): Color = when (state) {
+    EcoState.LOOK -> Ink.over
+    EcoState.WATCH -> Ink.watch
+    EcoState.FINE -> Ink.good
+    EcoState.FEW -> Ink.cold
+    EcoState.UNTOLD -> Ink.dim
+}
+
+private fun signOf(topic: EcoTopic): ImageVector = when (topic) {
+    EcoTopic.BOOST -> Signs.GAUGE
+    EcoTopic.RAIL -> Signs.DROP
+    EcoTopic.MISFIRES -> Signs.BOLT
+    EcoTopic.FUEL -> Signs.FUEL
+    EcoTopic.KNOCK -> Signs.SPARK
+    EcoTopic.HEAT -> Signs.THERMO
+    EcoTopic.TRANSMISSION -> Signs.COG
+    EcoTopic.BATTERY -> Signs.BATTERY
 }
 
 /** Is anything asking for attention? */
@@ -147,7 +290,7 @@ private fun day(millis: Long?): String = millis?.let { DateFormat.getDateInstanc
 private fun TrendCard(trend: MetricTrend) {
     val metric = trend.metric
     val colour = if (trend.level != Level.NONE) colourOf(trend.level) else if (trend.now == null) Ink.cold else Ink.good
-    val value = "${show(trend.now ?: trend.points.last(), metric.decimals, signed = metric.upIsWorse == null)} ${metric.unit}".trim()
+    val value = Units.text(metric.unit, trend.now ?: trend.points.last(), metric.decimals, signed = metric.upIsWorse == null)
     val points = trend.points.takeLast(40)
     Fold(signOf(metric), metric.title, trend.word, colour, false, colour.takeIf { trend.level != Level.NONE }, value, always = if (points.size < 2 || trend.level == Level.NONE) null else ({ Curve(points, trend, colour) })) {
         if (points.size > 1 && trend.level == Level.NONE) Curve(points, trend, colour)
@@ -186,7 +329,7 @@ private fun BatteryCard(trips: List<TripSummary>) {
 
 @Composable
 private fun CodesOverTime(history: CodeHistory, car: CarProfile, book: CodeBook) {
-    if (history.readings == 0) return Card { Dim("No codes read yet. Press Read codes on the Codes page during a trip now and then.") }
+    if (history.readings == 0) return Card { Dim("No codes read yet. The app reads them when a new one is stored, or when you tap Read codes on the Codes page.") }
     if (history.seen.isEmpty()) Card(Ink.good) { Line("None on ${history.readings} readings", "", Ink.good, Signs.CHECK) }
     for (one in history.seen) {
         val colour = if (one.inNewest) Ink.watch else Ink.grey
@@ -215,16 +358,16 @@ private fun ServicePart(log: ServiceLog, mileage: Mileage?, due: List<Due>, now:
     Section("Service")
     if (log.damaged) return Card(Ink.watch) { Text("The service log cannot be read, so it is left as it is.", color = Ink.watch, fontSize = 15.sp) }
     Card {
-        Heading(Signs.ROAD, mileage?.let { "About ${whole(it.miles)} mi" } ?: "Odometer not known", mileage?.let { "Odometer, ${it.source}" } ?: "Needed to say when a service is due") { Quiet("Enter") { asking = true } }
+        Heading(Signs.ROAD, mileage?.let { "About ${Units.ofMiles(it.miles)}" } ?: "Odometer not known", mileage?.let { "Odometer, ${it.source}" } ?: "Needed to say when a service is due") { Quiet("Enter") { asking = true } }
     }
     due.forEachIndexed { i, one ->
         val service = one.service
         val used = usedOf(service, mileage?.miles, now)
         val colour = if (used == null && one.level == Level.NONE) Ink.cold else colourOf(one.level)
         Fold(signOf(service.name), service.name, one.text, colour, false, colour.takeIf { one.level != Level.NONE }, always = used?.let { { Bar(it, colour) } }) {
-            val every = listOfNotNull(service.everyMiles?.let { "${whole(it)} mi" }, service.everyMonths?.let { "$it months" })
+            val every = listOfNotNull(service.everyMiles?.let { Units.ofMiles(it) }, service.everyMonths?.let { "$it months" })
             if (every.isNotEmpty()) Line("Every", every.joinToString(" or "))
-            val last = listOfNotNull(service.doneMiles?.let { "${whole(it)} mi" }, service.doneMillis?.let { day(it) })
+            val last = listOfNotNull(service.doneMiles?.let { Units.ofMiles(it) }, service.doneMillis?.let { day(it) })
             Line("Last done", if (last.isEmpty()) "Not known" else last.joinToString(", "))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Quiet("Done today") { keep(log.services.toMutableList().also { it[i] = service.copy(doneMiles = mileage?.miles, doneMillis = now) }) }
@@ -263,11 +406,11 @@ fun dateIn(text: String): Long? {
 @Composable
 private fun OdometerDialog(close: () -> Unit, done: (Double) -> Unit) {
     var text by remember { mutableStateOf("") }
-    val miles = numberIn(text)
+    val miles = numberIn(text)?.let(Units::toMiles)
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Odometer now") },
-        text = { Field("Miles on the dash", text, KeyboardType.Number) { text = it } },
+        text = { Field(if (Units.odometerInKm) "Kilometers on the dash" else "Miles on the dash", text, KeyboardType.Number) { text = it } },
         confirmButton = { TextButton({ miles?.let(done) }, enabled = miles != null) { Text("Save") } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
     )
@@ -275,7 +418,8 @@ private fun OdometerDialog(close: () -> Unit, done: (Double) -> Unit) {
 
 @Composable
 private fun ServiceDialog(old: Service?, close: () -> Unit, remove: () -> Unit, done: (Service) -> Unit) {
-    fun text(value: Double?) = value?.let { String.format(Locale.US, "%.0f", it) }.orEmpty()
+    val unit = if (Units.odometerInKm) "kilometers" else "miles"
+    fun text(value: Double?) = value?.let { String.format(Locale.US, "%.0f", Units.fromMiles(it)) }.orEmpty()
     var name by remember { mutableStateOf(old?.name.orEmpty()) }
     var lastMiles by remember { mutableStateOf(text(old?.doneMiles)) }
     var lastDate by remember { mutableStateOf(old?.doneMillis?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)) }.orEmpty()) }
@@ -290,16 +434,16 @@ private fun ServiceDialog(old: Service?, close: () -> Unit, remove: () -> Unit, 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Field("What, such as Engine oil", name) { name = it }
-                Field("Every how many miles", miles, KeyboardType.Number) { miles = it }
+                Field("Every how many $unit", miles, KeyboardType.Number) { miles = it }
                 Field("Or every how many months", months, KeyboardType.Number) { months = it }
-                Field("Last done at, miles", lastMiles, KeyboardType.Number) { lastMiles = it }
+                Field("Last done at, $unit", lastMiles, KeyboardType.Number) { lastMiles = it }
                 Field("Last done on, 2026-06-30", lastDate) { lastDate = it }
                 Dim("Leave empty what you do not know.")
                 if (old != null) TextButton({ if (sure) remove() else sure = true }) { Text(if (sure) "Press again to remove it" else "Remove from the list", color = Ink.over) }
             }
         },
         confirmButton = {
-            TextButton({ done(Service(name.trim(), numberIn(lastMiles), dateIn(lastDate), numberIn(miles), numberIn(months)?.toInt())) }, enabled = good) { Text("Save") }
+            TextButton({ done(Service(name.trim(), numberIn(lastMiles)?.let(Units::toMiles), dateIn(lastDate), numberIn(miles)?.let(Units::toMiles), numberIn(months)?.toInt())) }, enabled = good) { Text("Save") }
         },
         dismissButton = { TextButton(close) { Text("Cancel") } },
     )

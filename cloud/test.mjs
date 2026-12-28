@@ -79,8 +79,9 @@ const tests = {
     assert.ok(!all.includes(A) && !all.includes(createHash("sha256").update(A).digest("hex")));
   },
   async "nothing without a yes to these terms"() {
-    for (const terms of ["", "0", "2"]) assert.equal((await send(nameOf(), "a", { terms })).status, 403);
+    for (const terms of ["", "0", "3"]) assert.equal((await send(nameOf(), "a", { terms })).status, 403);
     assert.equal(git.asked.length, 0);
+    for (const terms of ["1", TERMS]) assert.ok((await send(nameOf(), "a" + terms, { terms })).status < 300, "terms " + terms);
   },
   async "names cannot lead elsewhere"() {
     for (const bad of ["../x", "edge-2027-01-15-..%2F..%2Fx", "edge-2027-13-01-0123456789abcdef", "Edge-2027-01-01-0123456789abcdef", "edge-2027-01-01-0123456789abcdef.gz", ""]) assert.equal((await send(bad, "a")).status, 404, bad);
@@ -197,6 +198,22 @@ const tests = {
     for (let i = 0; i < LIMITS.newsDay; i++) await post(`p${i}@example.invalid`);
     assert.equal((await post("late@example.invalid")).status, 429);
     assert.equal(git.asked.length, 0);
+  },
+  async "the analysis comes back only to its own phone"() {
+    const trip = nameOf(); await send(trip, "{}\n");
+    const folder = [...git.files.keys()][0].split("/")[1];
+    assert.equal((await ask("/v1/feedback")).status, 404, "nothing yet");
+    git.files.set(`reports/${folder}/FEEDBACK.json`, Buffer.from('{"format":1}'));
+    const answer = await ask("/v1/feedback");
+    assert.equal(answer.status, 200);
+    assert.deepEqual(await answer.json(), { format: 1 });
+    assert.equal((await ask("/v1/feedback", { as: B })).status, 404, "another phone sees nothing of it");
+    assert.equal((await ask("/v1/feedback", { method: "PUT", body: "{}" })).status, 404);
+    env.CLOSED = "yes";
+    assert.equal((await ask("/v1/feedback")).status, 200, "reading works while closed");
+    delete env.CLOSED; git.next = [500];
+    const text = await (async () => { const a = await ask("/v1/feedback"); assert.equal(a.status, 503); return a.text(); })();
+    assert.ok(!text.includes("receiver"));
   },
   async "a large trip is quick"() {
     const text = gzipSync(randomBytes(1_480_000)).toString("base64");

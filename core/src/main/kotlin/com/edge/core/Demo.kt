@@ -15,12 +15,15 @@ import kotlin.math.sin
  * The simulated adapter calls itself SIMULATED, and that name is saved in each trip's .json.
  */
 
+/** How much faster the demo's clock runs than a real one. Three times was tried on 2026-12-27: the needles hurried, so it is a real drive's speed again. */
+const val DEMO_SPEED = 1.0
+
 /** A SIMULATED adapter and car for the demo: one drive again and again, see [DemoDrive]. */
-fun simulatedOpener(car: CarProfile = Cars.EDGE): LinkOpener {
-    val origin = System.nanoTime()
-    return object : LinkOpener {
-        override fun open(baud: Int) = SimulatedLink({ (System.nanoTime() - origin) / 1e9 }, { Thread.sleep((it * 1000).toLong()) }, car, touring = true)
-    }
+fun simulatedOpener(car: CarProfile = Cars.EDGE): LinkOpener = SimulatedOpener(car, DEMO_SPEED)
+
+internal class SimulatedOpener(private val car: CarProfile, val speed: Double) : LinkOpener {
+    private val origin = System.nanoTime()
+    override fun open(baud: Int) = SimulatedLink({ (System.nanoTime() - origin) / 1e9 * speed }, { Thread.sleep((it / speed * 1000).toLong()) }, car, touring = true)
 }
 
 /** What an adapter with response headers on prints for one reply of the engine computer. */
@@ -54,10 +57,11 @@ internal class SimulatedLink(private val now: () -> Double, private val sleep: (
 
     // This Edge does not answer these four, so the simulated one does not either.
     private val silent = setOf("0170", "016D", "015C", "0162")
-    // SIMULATED: a small engine without an air flow meter and with one bank of cylinders.
-    private val oneBank = setOf("0108", "0109", "0110", "0118", "0119") + setOf("0124", "010A", "015B", "015E") + setOf("01BB", "01FC", "01FD", "01FE")
     private val wire = car.ways[0].wire
-    private val drive = if (touring) DemoDrive(car) else null
+    private val secondBank = car.cylinders == 6 && wire is CanWire
+    // SIMULATED: a small engine without an air flow meter and with one bank of cylinders. The V6 of the EcoBoost family tell the fuel trims of both.
+    private val oneBank = setOf("0110", "0118", "0119") + (if (secondBank) emptySet<String>() else setOf("0108", "0109")) + setOf("0124", "010A", "015B", "015E") + setOf("01BB", "01FC", "01FD", "01FE")
+    private val drive = if (touring) DemoDrive(car, troubles = true) else null
     private val pids = car.keys.filter { it !in silent && it !in oneBank }.associateBy { it.substring(2).toInt(16) }
 
     override fun write(bytes: ByteArray) {
@@ -136,7 +140,7 @@ internal class SimulatedLink(private val now: () -> Double, private val sleep: (
         val pid = command.substring(2, 4).toInt(16)
         val head = intArrayOf(0x42, pid, 0)
         if (command == SAVED_CODE) return say(head + intArrayOf(4, 0x56))
-        val have = car.saved.map { it.substring(2, 4).toInt(16) }.filter { (if (wire is CanWire) it != 0x09 else it != 0x09 && it != 0x23 && it != 0x44) }
+        val have = car.saved.map { it.substring(2, 4).toInt(16) }.filter { (if (wire is CanWire) it != 0x09 || secondBank else it != 0x09 && it != 0x23 && it != 0x44) }
         if (command in SAVED_PAGES) return say(head + supportPage(pid, have))
         if (pid !in have) return listOf("NO DATA")
         val id = "01" + command.substring(2, 4)
@@ -148,16 +152,24 @@ internal class SimulatedLink(private val now: () -> Double, private val sleep: (
     /** SIMULATED results: cylinder 2 misfired a few times, the small leak test failed, one test has not run. */
     private fun tests(command: String): List<String> {
         val monitor = command.substring(2).toInt(16)
-        val all = mapOf(
+        val firstBank = mapOf(
             0x01 to listOf(listOf(0x87, 0x10, 240, 0, 1100), listOf(0x88, 0x10, 260, 0, 1100)),
             0x21 to listOf(listOf(0x81, 0x20, 74, 0, 256)),
             0x35 to listOf(listOf(0x80, 0x1C, 140, 0, 900), listOf(0x81, 0x1C, 90, 0, 900)),
             0x3B to listOf(listOf(0x83, 0xFE, 480, 0x8000, 2490)), 0x3C to listOf(listOf(0x83, 0x20, 271, 0, 256)),
             0x42 to listOf(listOf(0x81, 0x0E, 0, 0, 0)), 0x81 to listOf(listOf(0x80, 0x20, 61, 0, 256)),
             0xA1 to listOf(listOf(0x80, 0x2F, 12, 0, 2200), listOf(0x81, 0x2F, 9, 0, 120)),
-            0xA2 to listOf(listOf(0x0B, 0x24, 0, 0, 0xFFFF), listOf(0x0C, 0x24, 0, 0, 0xFFFF)), 0xA3 to listOf(listOf(0x0B, 0x24, 6, 0, 0xFFFF), listOf(0x0C, 0x24, 14, 0, 0xFFFF)),
-            0xA4 to listOf(listOf(0x0B, 0x24, 0, 0, 0xFFFF), listOf(0x0C, 0x24, 1, 0, 0xFFFF)), 0xA5 to listOf(listOf(0x0B, 0x24, 0, 0, 0xFFFF), listOf(0x0C, 0x24, 0, 0, 0xFFFF)),
         )
+        val other = mapOf(
+            0x05 to listOf(listOf(0x87, 0x10, 250, 0, 1100), listOf(0x88, 0x10, 255, 0, 1100)), 0x22 to listOf(listOf(0x81, 0x20, 70, 0, 256)),
+            0x46 to listOf(listOf(0x81, 0x0E, 0, 0, 0)), 0x82 to listOf(listOf(0x80, 0x20, 58, 0, 256)),
+        )
+        val driven = drive?.at(now())
+        val misfires = (1..car.cylinders).associate { cylinder ->
+            val count = driven?.get("06A${cylinder + 1}")?.toInt() ?: misfiresBefore(cylinder)
+            0xA1 + cylinder to listOf(listOf(0x0B, 0x24, if (cylinder == 2) 6 else 0, 0, 0xFFFF), listOf(0x0C, 0x24, count, 0, 0xFFFF))
+        }
+        val all = if (secondBank) firstBank + other + misfires else firstBank + misfires
         if (command in TEST_PAGES) return say(intArrayOf(0x46, monitor) + supportPage(monitor, all.keys))
         val found = all[monitor] ?: return listOf("NO DATA")
         return say(intArrayOf(0x46) + found.flatMap { (test, unit, value, low, high) -> listOf(monitor, test, unit) + listOf(value, low, high).flatMap { listOf(it shr 8, it and 255) } })
@@ -179,6 +191,9 @@ internal class SimulatedLink(private val now: () -> Double, private val sleep: (
         const val REPLY_S = .012
     }
 }
+
+/** SIMULATED: what the car counted for a cylinder before the demo began. */
+internal fun misfiresBefore(cylinder: Int) = when (cylinder) { 2 -> 14; 3 -> 1; else -> 0 }
 
 /** Straight lines between (second, value) points. */
 internal fun along(t: Double, vararg points: Pair<Double, Double>): Double {
@@ -231,6 +246,8 @@ internal fun simulatedValues(t: Double): Map<String, Double> {
         "0149" to max(0.0, throttle - 13),
         "0105" to 20 + 62 * warm + .6 * ripple,
         "0107" to 1.0 + 3 * boosting,
+        "0108" to 1.3 * ripple + 2 * boosting,
+        "0109" to 1.4 + 3 * boosting,
         "0103" to (if (t < 30) 1.0 else 2.0),
         "0142" to 14.2 + .05 * ripple,
         "010F" to 24 + 6 * warm + 4 * boosting,

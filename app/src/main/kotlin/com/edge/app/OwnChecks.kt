@@ -54,6 +54,7 @@ internal class GeneralConditions {
 }
 
 internal class OwnChecks(private val guide: CarGuide) {
+    private val byCylinder = ByCylinder(guide.car.cylinders)
     private val railTarget = Window(3.0)
     private val railShort = ArrayList<Double>()
     private val railLow = Run()
@@ -84,6 +85,7 @@ internal class OwnChecks(private val guide: CarGuide) {
             turns += rpm!! * step / 60
             if (kmh == null || kmh < 2) standing += step
         }
+        byCylinder.add((1..guide.car.cylinders).map { read("MISSES_CYL$it (count)") })
         read("MISSES (count)")?.let {
             if (firstMisses == null || it < lastMisses) firstMisses = it
             lastMisses = it
@@ -143,11 +145,12 @@ internal class OwnChecks(private val guide: CarGuide) {
         ) else null,
         // Ford's thermostat check: a cold start, not freezing, driven more than stood, and still not warm. Under 70 °C the coolant finding says it.
         if (firstCoolant != null && firstCoolant <= 51.7 && warmAtLeast != null && warmAtLeast in guide.limits.coolantCold..77.7 && running >= 15 * 60 && (coldest ?: -40.0) >= -6.7 && standing < running / 2) Finding(
-            "Warm-up", "Still under 78 °C after ${showTime(running)}, most of it driving.", Level.WATCH, guide.partsFor(Sign.COOLANT_COLD),
+            "Warm-up", "Still under ${Units.heat(78.0)} after ${showTime(running)}, most of it driving.", Level.WATCH, guide.partsFor(Sign.COOLANT_COLD),
         ) else null,
         misfiresPerThousand?.let {
             Finding(
-                "Misfires*", "${show(lastMisses - firstMisses!!)} counted, ${show(it, 2)} per 1000 turns of the engine. Ford's own limit lies between 18 and 30.",
+                "Misfires*", "${show(lastMisses - firstMisses!!)} counted, ${show(it, 2)} per 1000 turns of the engine. Ford's own limit lies between 18 and 30." +
+                    (byCylinder.added?.takeIf { all -> all.any { it > 0 } }?.let { " Cylinders 1 to ${it.size}: ${it.joinToString()}." } ?: ""),
                 if (it >= MISFIRE_LIMIT) Level.WATCH else Level.NONE, if (it >= MISFIRE_LIMIT) "spark plugs and coils, injectors, coolant in a cylinder." else null,
             )
         },

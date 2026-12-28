@@ -65,7 +65,7 @@ You must be old enough to agree to these terms where you live. If you are not, a
 
 ## 11. Changes, end and law
 
-- We may change EDGE-OBD and these terms. When the terms change in an important way, the app asks you again. You can stop at any time by removing the app.
+- We may change EDGE-OBD and these terms. When the terms change in an important way, the app asks you again. You can stop at any time: delete your trips from the cloud first if you shared any, then remove the app.
 - We may end your use of the cloud if you break these terms.
 - The law of the place where Revapple Labs is based applies, without its rules on conflicts of law. If you are a consumer, the protection of the law where you live stays.
 - If one part of these terms is not valid, the rest stays valid.

@@ -58,8 +58,9 @@ class SlidingTest {
         rest()
     }
 
-    /** Compose's dispatcher outlives a test. Work left in it here would keep the next test from ever moving, so it is let run out. */
-    @After fun close() { screen.pause().stop().destroy(); rest(500) }
+    /** Compose's dispatcher outlives a test. Work left in it here would keep the next test from ever moving, so it is let run out.
+     *  Other threads hand it work in real time, so it also waits a moment: on 2026-12-26 five tests in a row stood still on the build machine. */
+    @After fun close() { screen.pause().stop().destroy(); repeat(5) { Thread.sleep(20); rest(100) } }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     private fun rest(ms: Long = 1500) {
@@ -211,7 +212,7 @@ class SlidingTest {
             wait { find("Open") != null }
             tap(find("Open")!!)
             wait { find("Back") != null && find("Reading the trip") == null } // Reading left over would hold up the next test.
-            slide(false)
+            slide(false, find("Back")!!.y) // Further down is the window of the graphs, which keeps the finger to itself.
             assertEquals(Screen.READINGS, page)
             back()
             assertEquals("Back belongs to the page in view", Screen.DRIVE, page)
@@ -242,6 +243,50 @@ class SlidingTest {
         rest()
         assertEquals(Screen.CODES, page)
         assertEquals(1, asked)
+    }
+
+    @Test fun `the sign for swiping stands on the Drive page of the demo only`() {
+        for (size in listOf(UPRIGHT, SIDEWAYS)) {
+            live.value = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING), scenes = 12)
+            open(size)
+            assertTrue(size, find("Swipe up or down for another") != null)
+            assertTrue("$size: the bar still opens the tour", find("▶") != null)
+            slide(true)
+            assertEquals(size, Screen.READINGS, page)
+            assertTrue("$size: not beside the graphs", find("Swipe up or down for another") == null)
+            slide(false)
+            live.value = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING))
+            rest()
+            assertTrue("$size: not on a real drive", find("Swipe up or down for another") == null)
+            if (size == UPRIGHT) close()
+        }
+    }
+
+    @Test fun `the yellow bar opens the tour and it goes through every gauge`() {
+        for (size in listOf(UPRIGHT, SIDEWAYS)) {
+            live.value = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING))
+            open(size)
+            tap(find("▶")!!)
+            tap(find("Pause")!!)
+            for ((i, leaf) in LEAVES.withIndex()) {
+                assertTrue("$size: ${leaf.gauge.name}, ${leaf.slide.head}", find(leaf.slide.head) != null)
+                tap(find(if (i < LEAVES.lastIndex) "Next" else "Done")!!)
+            }
+            assertTrue("back to the demo", find("▶") != null)
+            tap(find("▶")!!)
+            tap(find("Battery")!!)
+            assertTrue("a gauge can be tapped", find("Is it charging?") != null)
+            back()
+            assertTrue(find("▶") != null)
+            tap(find("▶")!!)
+            // The tour rests by the real clock and counts by that of the pictures, so both have to go on here.
+            for (i in 0 until 160) { if (find(LEAVES[1].slide.head) != null) break; Thread.sleep(90); rest(480) }
+            assertTrue("it goes on by itself", find(LEAVES[1].slide.head) != null)
+            live.value = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING))
+            rest()
+            assertTrue("a real recording has no tour and no yellow bar", find("Close") == null && find("▶") == null)
+            if (size == UPRIGHT) close()
+        }
     }
 
     private companion object {
