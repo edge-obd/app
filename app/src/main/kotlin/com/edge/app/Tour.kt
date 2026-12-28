@@ -103,18 +103,22 @@ internal fun SimulatedBanner(narrow: Boolean, scene: String = "", tour: (() -> U
             if (scene.isEmpty()) (if (narrow) "Simulated,\nnot your car" else "Simulated, not your car")
             else if (narrow) "Simulated:\n$scene" else "Simulated, not your car\nNow: ${scene.lowercase()}",
             Modifier.padding(2.dp), color = Color.Black,
-            fontSize = if (narrow) 11.sp else 14.sp, lineHeight = if (narrow) 13.sp else 17.sp, fontWeight = FontWeight.Bold, textAlign = if (narrow || tour == null) TextAlign.Center else TextAlign.Start, maxLines = 2,
+            fontSize = if (narrow) 11.sp else 14.sp, lineHeight = if (narrow) 13.sp else 17.sp, fontWeight = FontWeight.Bold, textAlign = if (narrow || tour == null) TextAlign.Center else TextAlign.Start, maxLines = if (narrow) 3 else 2,
         )
     }
     val button: @Composable () -> Unit = {
         if (tour != null) Text(
-            if (narrow) "▶ How this\nworks" else "▶  How this works",
-            Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF14181C)).clickable(role = Role.Button, onClick = tour).padding(horizontal = if (narrow) 6.dp else 14.dp, vertical = if (narrow) 6.dp else 8.dp),
-            color = Ink.watch, fontSize = if (narrow) 11.sp else 15.sp, lineHeight = if (narrow) 13.sp else 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2,
+            if (!narrow) "▶  How this works" else if (swipe == null) "▶ How this\nworks" else "▶ How\nthis\nworks",
+            Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF14181C)).clickable(role = Role.Button, onClick = tour).padding(horizontal = if (!narrow) 14.dp else if (swipe == null) 6.dp else 3.dp, vertical = if (!narrow) 8.dp else if (swipe == null) 6.dp else 1.dp),
+            color = Ink.watch, fontSize = if (narrow) 11.sp else 15.sp, lineHeight = if (narrow) 13.sp else 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3,
         )
     }
     val bar = Modifier.fillMaxWidth().background(Ink.watch)
-    if (narrow) Column(bar.padding(vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) { swipe?.let { SwipeSign(it) }; said(); button() }
+    if (narrow) Column(bar.padding(vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+        said()
+        // Beside each other: below them the names of the pages and what to look at need the height.
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { swipe?.let { SwipeSign(it) }; button() }
+    }
     else Row(bar.padding(horizontal = 12.dp, vertical = 5.dp), if (tour == null) Arrangement.Center else Arrangement.SpaceBetween, Alignment.CenterVertically) {
         // On the left, beside the name of the scenario.
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { swipe?.let { SwipeSign(it) }; said() }

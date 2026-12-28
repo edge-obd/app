@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -44,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -174,6 +177,10 @@ internal fun Pages(
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val sideways = maxWidth > maxHeight
         val single = inOneRow(Guides.of(shown.car), maxWidth - SIDE, maxHeight)
+        val usual = with(LocalDensity.current) { TABS.roundToPx() }
+        var tabs by rememberSaveable { mutableIntStateOf(usual) }
+        val high = with(LocalDensity.current) { tabs.toDp() }
+        val keep = roomForTabs(Guides.of(shown.car), maxWidth, maxHeight, high)
         val pages: @Composable (Modifier) -> Unit = { modifier ->
             HorizontalPager(pager, modifier, userScrollEnabled = !moving, key = { Screen.entries[it] }) { page ->
                 // The page next to this one is already built during a slide. It must not act until it is the one in view.
@@ -193,7 +200,9 @@ internal fun Pages(
         if (!sideways) Column(Modifier.fillMaxSize()) {
             if (live.demo) SimulatedBanner(false, sceneOf(live), tour, swipe)
             pages(Modifier.weight(1f).fillMaxWidth())
-            if (!moving) BottomTabs(pager, go)
+            if (!moving) Box(Modifier.onSizeChanged { tabs = it.height }) { BottomTabs(pager, go) }
+            // At each stop the names come back. Their room is kept, or the dials would jump each time.
+            else if (keep) Spacer(Modifier.height(high))
         } else Row(Modifier.fillMaxSize()) {
             pages(Modifier.weight(1f).fillMaxHeight())
             // The strip stands still while the pages slide.
@@ -205,6 +214,9 @@ internal fun Pages(
         }
     }
 }
+
+/** How high the names of the pages are, until they were seen once. */
+private val TABS = 48.dp
 
 @Composable
 private fun BottomTabs(pager: PagerState, choose: (Screen) -> Unit) {

@@ -219,6 +219,12 @@ internal class Stagger(private val width: Float, private val height: Float) {
     }
 }
 
+/** Whether the three dials are as large with the names of the pages below them, [tabs] high, as without. A short phone needs that room for the dials. */
+internal fun roomForTabs(guide: CarGuide, width: Dp, height: Dp, tabs: Dp): Boolean {
+    val (wide, high) = (width - PAGE_EDGE - OVER_RIM).value to (height - PAGE_EDGE * 2).value
+    return guide.dials.size == 3 && Stagger(wide, high - tabs.value).side == Stagger(wide, high).side
+}
+
 /** The room between dials in one row, and beside the outer ones. */
 private val APART = 12.dp
 
@@ -260,7 +266,7 @@ internal fun inOneRow(guide: CarGuide, width: Dp, height: Dp) = width / guide.di
 @Composable
 internal fun DriveStrip(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, modifier: Modifier, extras: Boolean, toSettings: () -> Unit = {}) =
     Column(modifier.verticalScroll(rememberScrollState()).padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        StatusLine(live, stale, adapter, actions, 13.sp)
+        StatusLine(live, stale, adapter, actions, if (live.scenario != null) 11.sp else 13.sp)
         if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter, toSettings)
         if (extras) Extras(live, true)
     }

@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import com.edge.core.LiveState
 import com.edge.core.Phase
 import java.io.File
@@ -185,6 +186,39 @@ class SlidingTest {
         assertNotNull(find("Settings"))
         slide(true)
         assertEquals(Screen.READINGS, page)
+    }
+
+    @Test fun `sideways every scenario of the demo is told in full`() {
+        val all = com.edge.core.Scenario.of(com.edge.core.Cars.EDGE)
+        live.value = Runner.Live(running = true, demo = true, state = LiveState(Phase.RECORDING), scenario = all[0], scene = 1, scenes = all.size + 1)
+        open("w800dp-h360dp-land-xhdpi")
+        for ((i, one) in all.withIndex()) {
+            live.value = live.value.copy(scenario = one, scene = i + 1)
+            rest(200)
+            for (words in listOf("Simulated:", one.look, "▶ How", "Drive")) {
+                val node = nodes().first { n -> n.boundsInWindow.left > view.width / 2 && n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith(words) } }
+                assertEquals("${one.name}: $words is cut off", node.size.height.toFloat(), node.boundsInWindow.height, 1f)
+                val laid = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(laid)
+                assertTrue("${one.name}: $words ends in dots", laid.none { l -> l.multiParagraph.didExceedMaxLines || (0 until l.lineCount).any { l.isLineEllipsized(it) } })
+            }
+        }
+    }
+
+    @Test fun `the dials stand still when the names of the pages come and go`() {
+        live.value = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING))
+        open("w360dp-h800dp-port-mdpi") // The owner's phone.
+        val parked = listOf("Load", "Misfires", "Battery").map { find(it)!! }
+        moving.value = true
+        rest()
+        assertNull(find("Settings"))
+        assertEquals(parked, listOf("Load", "Misfires", "Battery").map { find(it)!! })
+        moving.value = false
+        rest()
+        assertEquals(parked, listOf("Load", "Misfires", "Battery").map { find(it)!! })
+        // A short phone needs the room of the names for its dials.
+        val room = { high: Int -> roomForTabs(Guides.EDGE, 360.dp, high.dp, 48.dp) }
+        assertEquals(listOf(false, true), listOf(room(600), room(800)))
     }
 
     @Test fun `on a graph a quick stroke slides and a held finger looks back`() {
