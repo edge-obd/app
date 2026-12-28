@@ -87,10 +87,14 @@ With the adapter plugged in, the recording starts when the car answers. It goes 
 
 *Auto drive* in Settings, *Recording*, records every drive by itself. It is on from the start. Leave the phone and the adapter in the car. The USB adapter does not charge the phone.
 
-- In a parked car the app rests after 10 to 30 minutes, or after 12 hours on a charger. Motion, power or plugging in the adapter wakes it.
-- If the phone hangs on a charger, its screen comes on with the gauges when the drive begins.
+- Two minutes after the engine is off the trip is saved. Two minutes later the app lets go of the adapter and of the phone, so both can sleep. Nothing is asked of a parked car.
+- These wake it at once: power in the charger, plugging in the adapter, and the car's own Bluetooth. For the last one pair the phone with the car once, as for phone calls.
+- Without any of them the phone wakes when it is taken in hand, tilted or driven off. Driving off is noticed about half a minute late (measured: 26 to 50 seconds), so the first part of such a drive is missing. A charger that comes on with the ignition is the surest way.
+- Woken for nothing, it looks for the car for one minute, or for five when the adapter is near, and sleeps again.
+- When a drive begins, the screen comes on with the gauges.
+- *Sleep now* in Settings sends it to sleep at once. It wakes with the next drive.
 - After a restart of the phone it goes on by itself. The phone may ask about the USB adapter again, unless you ticked *always*.
-- After *Stop* it waits until you press *Start* or plug the adapter in again.
+- After *Stop recording* on a drive it waits until you press *Start* or plug the adapter in again.
 
 Check under Trips that your first drives are there.
 
@@ -150,7 +154,7 @@ A warning stands at its gauge with a sign, such as a thermometer and *Coolant HO
 
 ### The small dials
 
-Three half dials stand at the edge of the screen, sideways along the bottom. The ring of each is the last 30 minutes. When it is full, the oldest part goes.
+Three half dials stand at the edge of the screen, in the gaps beside the large ones. The ring of each is the last 30 minutes. When it is full, the oldest part goes.
 
 | Small dial | Inside | On the ring |
 |---|---|---|
@@ -158,11 +162,11 @@ Three half dials stand at the edge of the screen, sideways along the bottom. The
 | **Misfires** | the number of this drive, and a bar for each cylinder | only dots while nothing was missed. A yellow line where the engine missed, longer for more |
 | **Battery** | the voltage, and the charge as the car estimates it | the voltage. It should stay high while you drive. Yellow when it was too low |
 
-**A cylinder's bar is about half full with gray lines when all is normal**, a little higher for the one that missed most. It turns yellow at 14 and red at 19 misfires within 1000 turns of the engine, and stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
+**A cylinder that missed nothing shows a 0. With a few misfires in the normal range its bar is about half full with gray lines**, a little higher for the one that missed most. It turns yellow at 14 and red at 19 misfires within 1000 turns of the engine, and stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
 
 ### Load
 
-100 % is about the most the 2017 Edge gave on its recorded drives. It is the force of the engine, from the pressure in its manifold, times what the torque converter makes of it while you pull away. On that car a warm idle is about 8 %, a steady highway about 30 %, and a hard pull 70 % and more. How much a converter adds is a usual value, not a measured one. Other cars show the engine load they tell themselves, which is higher at idle.
+100 % is about the most the 2017 Edge gave on its recorded drives. It is the force of the engine, from the pressure in its manifold, times what the torque converter makes of it while you pull away. On that car a warm idle is about 8 %, a steady highway about 30 %, and a hard pull 70 % and more. How much a converter adds is a usual value, not a measured one. Right after a cold start the engine burns late on purpose, to heat its catalyst. While the car stands, that part is taken off, by an assumed share. Other cars show the engine load they tell themselves, which is higher at idle.
 
 ### Slow readings
 
@@ -186,7 +190,15 @@ Tap a graph to look back, and the time with the ✕ to return. *All readings* li
 
 ## Trips
 
-Every recorded trip. A camera means that it has video, a green cloud that a copy is in the EDGE-OBD cloud. Trips that are only there stand at the end.
+Every recorded trip. A camera means that it has video. The cloud on the right tells where the trip is:
+
+| Cloud | Meaning |
+|---|---|
+| Green with a check, *Uploaded* | a copy is in the EDGE-OBD cloud or in the place of your own |
+| Blue with an arrow, *Waiting* | it goes out by itself with the next allowed network |
+| Gray and crossed out, *Not sent* | only on this phone: sending is off, or it was deleted from the cloud |
+
+Trips that are only there stand at the end.
 
 | Button | What it does |
 |---|---|

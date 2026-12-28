@@ -282,6 +282,15 @@ class WireTest {
         assertEquals("not used where it does not work", false, of(none, "faster")!!["used"])
         assertEquals(null, none["battery"])
         assertTrue("two tries and no more", third.heard.count { it.header == "726" } <= 8)
+        // SIMULATED: the engine is switched off after a minute, and the battery is asked once more.
+        val offPace = FakePace()
+        val left = WireCar(offPace, { key, at -> if (key == "010D" || key == "010C" && at > 160) 0.0 else MADE_UP[key] }, 4).apply { stn = true; longCommand = true; packs = true; needsPair = false; battery = 700 to 79 }
+        val offBench = Bench(File(temp.root, "left"), left.opener, offPace)
+        offPace.after(70.0) { left.battery = 700 to 77 }
+        offBench.run(130.0)
+        assertEquals("79 77", of(offBench.info(), "battery")!!.let { "${it["charge"]} ${it["last"]}" })
+        assertEquals("back at the engine computer", "7E0", left.heard.last().header)
+
         val (_, moving, fourth) = drive("moving") { }.let { drive("moving2") { onlyMoving = true } }
         assertEquals("not while driving", null, moving["battery"])
         assertTrue(fourth.heard.none { it.header == "726" })

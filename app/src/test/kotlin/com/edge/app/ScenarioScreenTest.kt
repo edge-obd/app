@@ -103,20 +103,33 @@ class ScenarioScreenTest {
         fun name() = Runner.live.value.scenario?.name
         assertEquals("it starts with the whole drive", null, name())
         assertTrue(statusText(Runner.live.value, false, AdapterStatus.NONE).contains("Swipe"))
+        // It warms by almost 3 degrees a second while this computer draws, and a busy one was once too late to see it cold. So all that comes is written down beside it.
+        val seen = java.util.concurrent.ConcurrentLinkedQueue<Triple<Long, String?, Double>>()
+        val began = System.nanoTime()
+        val writer = kotlin.concurrent.thread(isDaemon = true) {
+            while (!Thread.interrupted()) {
+                Runner.live.value.let { live -> live.drive.coolant.value?.let { seen += Triple((System.nanoTime() - began) / 1_000_000, live.scenario?.name, it) } }
+                try { Thread.sleep(20) } catch (e: InterruptedException) { break }
+            }
+        }
+        fun wasCold() = seen.any { (_, during, degrees) -> during == "Cold start" && degrees < 40 }
+        fun told() = seen.toList().let { all -> all.filterIndexed { i, one -> i == 0 || one.second != all[i - 1].second || one.third != all[i - 1].third } }.joinToString { "${it.first} ms ${it.second} ${it.third.toInt()}" }
         finger(view, 0f, -500f)
         assertEquals("Cold start", name())
         assertEquals("Cold start", sceneOf(Runner.live.value))
-        // It warms by almost 3 degrees a second: how cold it still is depends on how busy this computer is. Warm or cold does not.
         fun coolant() = Runner.live.value.drive.coolant.value!!
-        assertTrue("its own readings: ${coolant()}", waitFor(3) { coolant() < 60 })
+        assertTrue("its own readings: ${told()}", waitFor(3) { wasCold() })
         finger(view, 0f, -30f)
         assertEquals("a touch is no slide", "Cold start", name())
         finger(view, 0f, -500f)
         assertEquals("Healthy pull", name())
         assertTrue("warm: ${coolant()}", waitFor(3) { coolant() > 75 })
+        seen.clear() // From here on it was warm, so a cold reading is one of the scenario before.
         finger(view, 0f, 500f)
         assertEquals("Cold start", name())
-        assertTrue("and cold again: ${coolant()}", waitFor(3) { coolant() < 60 })
+        assertTrue("and cold again: ${told()}", waitFor(3) { wasCold() })
+        println("the coolant of the demo: ${told()}")
+        writer.interrupt()
         finger(view, 0f, 500f)
         assertEquals("back in the whole drive", null, name())
         finger(view, 0f, 500f)

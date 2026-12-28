@@ -1,15 +1,17 @@
 package com.edge.app
 
 import android.Manifest
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import android.os.BatteryManager
 import android.os.Looper
+import com.edge.core.Cars
 import com.edge.core.LiveState
 import com.edge.core.Phase
+import com.edge.core.simulatedOpener
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,12 +70,12 @@ class AutoRecordTest {
 
     private fun begin(): RecordService = Robolectric.buildService(RecordService::class.java, Intent(context, RecordService::class.java)).also { service = it }.create().startCommand(0, 1).get()
 
-    private fun awake() = ShadowPowerManager.getLatestWakeLock().isHeld
-    private fun charger(on: Boolean) = context.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, if (on) 1 else 0))
+    /** The lock that keeps the phone awake, and not the short one that lights up the screen. */
+    private fun awake() = service!!.get().wakeLock.isHeld
 
     /** What the engine tells every few seconds while it waits. */
-    private fun RecordService.waits() {
-        onState(LiveState(Phase.WAITING))
+    private fun RecordService.waits(phase: Phase = Phase.WAITING) {
+        onState(LiveState(phase))
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -106,16 +108,13 @@ class AutoRecordTest {
     }
 
     @Suppress("DEPRECATION")
-    @Test fun theGaugesLightUpWhenTheCarDrivesAndThePhoneIsOnItsCharger() {
+    @Test fun theGaugesLightUpWhenTheCarDrives() {
         fun lit() = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()?.let { shadowOf(it).tag == "Edgetastic:gauges" } == true
         val it = begin()
-        it.onState(LiveState(Phase.RECORDING))
-        assertFalse("on its battery the screen stays as it is", lit())
         it.waits()
-        charger(true)
+        assertFalse(lit())
         it.onState(LiveState(Phase.RECORDING))
         assertTrue(lit())
-        charger(false)
     }
 
     @Test fun aTripIsNeverEndedByTheRest() {
@@ -127,27 +126,124 @@ class AutoRecordTest {
         assertTrue(Runner.live.value.running && !Runner.live.value.stopping)
         it.waits()
         assertTrue("a stop counts from its own start", awake())
-        later(9)
+        later(1)
         it.waits()
         assertFalse(Runner.live.value.resting || Runner.live.value.stopping)
     }
 
-    @Test fun onItsChargerThePhoneWatchesThroughANight() {
-        charger(true)
+    /** The owner on 2026-12-28: when the car is off, stop, go to sleep, and wake with the car. */
+    @Test fun twoMinutesAfterATripPhoneAndAdapterSleep() {
         val it = begin()
+        it.onState(LiveState(Phase.RECORDING))
         it.waits()
-        later(11 * 60)
-        it.waits()
-        assertTrue(awake() && Runner.live.value.running && !Runner.live.value.stopping)
-        later(2 * 60)
+        later(2)
         it.waits()
         until("rests") { Runner.live.value.resting }
-        charger(false)
+        assertFalse(awake())
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        it.waits()
+        later(4)
+        it.waits()
+        assertTrue("a new look is not cut short by the trip before it", awake() && !Runner.live.value.resting)
+    }
+
+    @Test fun withoutTheAdapterInReachItLooksOnlyForAShortTime() {
+        val it = begin()
+        it.waits(Phase.NO_ADAPTER)
+        later(1)
+        it.waits(Phase.NO_ADAPTER)
+        assertTrue(awake())
+        later(1)
+        it.waits(Phase.NO_ADAPTER)
+        until("rests") { Runner.live.value.resting }
+        assertFalse(awake())
+    }
+
+    @Test fun stopWhileNothingIsRecordedOnlySendsThePhoneToSleep() {
+        val it = begin()
+        it.waits()
+        val stop = Intent(context, RecordService::class.java).setAction(RecordService.ACTION_STOP)
+        it.onStartCommand(stop, 0, 2)
+        until("rests") { Runner.live.value.resting }
+        assertFalse(Runner.stoppedByOwner || shadowOf(it).isStoppedBySelf || awake())
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("the next drive counts", Runner.live.value.running)
+        it.onState(LiveState(Phase.RECORDING))
+        it.onStartCommand(stop, 0, 3)
+        assertTrue("on a drive it is a real stop", Runner.stoppedByOwner)
+        until("ended") { !Runner.live.value.running }
+        assertFalse(Runner.live.value.resting)
+    }
+
+    @Test fun theCarsOwnBluetoothWakesAndOtherThingsDoNot() {
+        var sure: Boolean? = null
+        val wakeups = Wakeups(context) { sure = it }
+        fun connects(kind: Int) {
+            val device = ShadowBluetoothDevice.newInstance("00:11:22:33:44:55")
+            shadowOf(device).setBluetoothClass(BluetoothClass::class.java.getDeclaredConstructor(Int::class.java).apply { isAccessible = true }.newInstance(kind))
+            context.sendBroadcast(Intent(BluetoothDevice.ACTION_ACL_CONNECTED).putExtra(BluetoothDevice.EXTRA_DEVICE, device))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        wakeups.on()
+        connects(BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES)
+        connects(BluetoothClass.Device.COMPUTER_UNCATEGORIZED)
+        assertEquals(null, sure)
+        connects(BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE)
+        assertEquals(true, sure)
+        wakeups.off()
+    }
+
+    /** Seen on the owner's phone on 2026-12-28: turning the phone ended the demo. */
+    @Test fun turningThePhoneNeitherEndsTheDemoNorWakesTheApp() {
+        val app = shadowOf(RuntimeEnvironment.getApplication())
+        fun looks() = generateSequence { app.nextStartedService }.count { it.component?.className == RecordService::class.java.name }
+        val page = Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertTrue("opening the app looks for the car", looks() > 0)
+        page.recreate()
+        assertEquals("only turned", 0, looks())
+        page.pause().resume()
+        assertTrue("opened again", looks() > 0)
+        page.get().startDemo()
+        page.recreate()
+        page.pause().resume()
+        assertTrue(Runner.live.value.running && Runner.live.value.demo && !Runner.live.value.stopping)
+        assertEquals(0, looks())
+        page.pause().stop().destroy()
+        assertTrue("leaving ends it", Runner.live.value.stopping || !Runner.live.value.running)
+    }
+
+    @Test fun aPhoneInTheHandDoesNotEndTheDemoButTheCarDoes() {
+        val it = begin()
+        it.waits()
+        it.onStartCommand(Intent(context, RecordService::class.java).setAction(RecordService.ACTION_STOP), 0, 2)
+        until("rests") { Runner.live.value.resting }
+        Runner.start(demo = true, folder = TripStore.demoFolder(context), opener = simulatedOpener(Cars.EDGE), settings = AppSettings(context).engine())
+        it.wakeups.handled("Tilt")
+        assertTrue("still the demo", Runner.live.value.demo && !Runner.live.value.stopping)
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("the car goes first", Runner.live.value.running && !Runner.live.value.demo)
+    }
+
+    @Test fun aPhoneThatIsCarriedAboutLooksOnceAndThenKeepsQuiet() {
+        var looks = 0
+        val wakeups = Wakeups(context) { looks++ }
+        wakeups.handled("Tilt")
+        assertEquals("not asleep, nothing to wake", 0, looks)
+        repeat(5) { wakeups.on(); wakeups.handled("Tilt"); later(1) }
+        assertEquals(1, looks)
+        later(10)
+        wakeups.on()
+        wakeups.handled("Tilt")
+        assertEquals(2, looks)
+        wakeups.off()
     }
 
     @Test fun anAdapterThatComesAndGoesDoesNotKeepThePhoneAwake() {
         val it = begin()
-        for (minute in 1..12) {
+        for (minute in 1..11) {
             it.onState(LiveState(if (minute % 2 == 0) Phase.NO_ADAPTER else Phase.WAITING))
             later(1)
         }

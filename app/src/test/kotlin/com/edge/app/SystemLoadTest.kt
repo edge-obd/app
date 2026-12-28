@@ -25,6 +25,16 @@ class SystemLoadTest {
         assertEquals("never more than all of it", 100.0, edge(2500.0, 200.0, slip = 2400.0), 0.0)
     }
 
+    /** MEASURED on 2026-12-28 after a cold night: 86 kPa, 1212 turns, spark at -15.5 while the car stood. The force was that of a fast idle. */
+    @Test fun `a cold start that heats the catalyst is no hard work`() {
+        fun cold(spark: Double?, stands: Boolean) = systemLoad(1212.0, 86.0, 36.0, 0.0, true, spark, stands)!!
+        assertEquals(28.7, cold(null, true), .1)
+        assertEquals(13.1, cold(-15.5, true), .1)
+        assertEquals("on the road nothing is taken off", 28.7, cold(-15.5, false), .1)
+        assertEquals("an early spark adds nothing", 28.7, cold(20.0, true), .1)
+        assertTrue(cold(-60.0, true) >= 11)
+    }
+
     @Test fun `other cars, a missing reading, an engine that stands`() {
         assertEquals(36.0, systemLoad(750.0, 47.0, 36.0, null, false)!!, 0.0)
         assertEquals("the Edge without its pressure", 36.0, systemLoad(750.0, null, 36.0, null, true)!!, 0.0)

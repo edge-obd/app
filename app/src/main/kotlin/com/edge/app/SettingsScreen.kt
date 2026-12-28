@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edge.core.DriveLine
 import com.edge.core.CarProfile
+import com.edge.core.Phase
 import com.edge.core.Cars
 import java.text.DateFormat
 import java.util.Date
@@ -73,10 +74,10 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
         UnitChoice(settings)
         ConnectionChoice(settings, live, adapter, actions)
         Card {
-            Heading(Signs.RECORD, "Recording", if (recording) "Running" else if (live.resting) "Parked, waiting for the car to drive" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", Ink.good, off = !recording && !auto)
-            if (recording) Main("Stop recording", onClick = actions::stopRecording)
+            Heading(Signs.RECORD, "Recording", if (recording) (if (live.state.phase == Phase.RECORDING) "Running" else "Looking for the car") else if (live.resting) "Asleep until the car drives" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", Ink.good, off = !recording && !auto)
+            if (recording) Main(if (auto && live.state.phase != Phase.RECORDING) "Sleep now" else "Stop recording", onClick = actions::stopRecording)
             else Main("Start recording", Signs.PLAY, adapter == AdapterStatus.READY && !live.demo, onClick = actions::startRecording)
-            Choice("Auto drive", "Starts with the engine, stops and saves 2 minutes after it. Leave the phone and the adapter in the car. After Stop it waits for your Start.", auto) {
+            Choice("Auto drive", "Records every drive by itself. 2 minutes after the engine it saves the trip, 2 minutes later phone and adapter sleep. Driving off, power or the car's Bluetooth wakes them. After Stop on a drive it waits for your Start.", auto) {
                 auto = it
                 settings.autoRecord = it
                 if (it && !live.running) actions.startRecording()

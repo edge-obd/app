@@ -73,9 +73,10 @@ class PastTest {
         assertEquals(Ink.over, subdued(Ink.over))
     }
 
-    /** The owner on 2026-12-27: filled with lines to half the height if normal. */
+    /** The owner on 2026-12-27: filled with lines to half the height if normal. On 2026-12-28: none is shown as none. */
     @Test fun `a cylinder's bar is half full when all is normal`() {
-        assertEquals(.5f, missBar(0, 0, Level.NONE)!!, 0f)
+        assertEquals("none is none", 0f, missBar(0, 6, Level.NONE)!!, 0f)
+        assertTrue(missBar(1, 6, Level.NONE)!! in 0.5f..0.55f)
         assertNull("nothing known, nothing shown", missBar(null, 0, Level.NONE))
         val worst = missBar(6, 6, Level.NONE)!!
         assertTrue("the one that misses most still shows", worst > .55f && worst <= .7f && missBar(500, 500, Level.NONE)!! <= .701f)

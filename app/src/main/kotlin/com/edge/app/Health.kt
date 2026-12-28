@@ -6,6 +6,7 @@ import com.edge.core.TroubleCodes
 import java.io.File
 import java.io.IOException
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -27,7 +28,8 @@ enum class Metric(
     CRUISE_TRIM("Fuel trim at steady speed", "%", 1, 5.0, null, "Away from zero: fuel pressure, injectors or sensors."),
     WARM_UP("Warm-up from cold", "min", 1, 3.0, true, "Longer: thermostat. Cold weather and short stops do it too."),
     COOLANT_TOP("Highest coolant", "°C", 0, 5.0, true, "Higher: coolant level, thermostat, fans, water pump. Hot days do it too."),
-    VOLTS("Charging voltage", "V", 1, .3, false, "Lower: battery, cables or alternator. The car also lowers it on purpose to save fuel."),
+    /** The best minute and not the mean: the car lowers it on purpose. MEASURED on 17 drives of the Edge: 13.2 to 14.3, so only a large step counts. */
+    VOLTS("Best charging voltage", "V", 1, .6, false, "Lower: battery, cables or alternator. The car also lowers it on purpose to save fuel."),
     KEY_VOLTS("Key on, engine off", "V", 1, .3, false, "Lower: battery getting weak. Cold does it too."),
     BOOST_RISE("Boost rise time", "s", 1, .5, true, "Longer: charge pipes, wastegate or turbo."),
     TRANS_TOP("Highest transmission fluid", "°C", 0, 8.0, true, "Higher: fluid, cooler or converter. Hot days and long climbs do it too."),
@@ -38,7 +40,7 @@ enum class Metric(
 }
 
 /** What one trip adds to the picture. */
-class TripSummary(val id: String, val startMillis: Long?, val km: Double, val odometerKm: Double?, val values: Map<Metric, Double>, val codes: TroubleCodes?, val battery: BatteryWatch? = null, val notes: TurboNotes? = null)
+class TripSummary(val id: String, val startMillis: Long?, val km: Double, val odometerKm: Double?, val values: Map<Metric, Double>, val codes: TroubleCodes?, val battery: BatteryWatch? = null, val notes: TurboNotes? = null, val seconds: Double = 0.0)
 
 /** How one [metric] developed. [level] is WATCH only when the newest trips are clearly worse than the ones before. */
 class MetricTrend(
@@ -124,7 +126,7 @@ fun codeHistoryOf(trips: List<TripSummary>): CodeHistory {
 fun batteryOf(info: File?): BatteryWatch? = try {
     info?.let { JSONObject(it.readText()).optJSONObject("battery") }?.let { told ->
         fun number(name: String) = if (told.has(name) && !told.isNull(name)) told.getInt(name) else null
-        BatteryWatch(number("days"), number("charge")).takeIf { it.days != null || it.chargePercent != null }
+        BatteryWatch(number("days"), number("charge"), number("last")).takeIf { it.days != null || it.chargePercent != null }
     }
 } catch (ignored: IOException) {
     null
@@ -138,6 +140,36 @@ fun batteryLines(trips: List<TripSummary>, day: (Long?) -> String): List<String>
         val charge = trip.battery!!.chargePercent?.let { "$it % charged" } ?: "charge not told"
         "${day(trip.startMillis)}: $charge, ${trip.battery.days?.let { "$it days in the car" } ?: "age not told"}."
     }
+
+/** What the newest long stop did to the battery. [before] and [after]: percent, as the car counts them. */
+class Parked(val hours: Double, val before: Int, val after: Int) {
+    val lost get() = before - after
+}
+
+/** Shorter stops say nothing: the car tells whole percents only. */
+private const val STOP_HOURS = 1.0
+
+/** The newest stop of an hour or more with the charge told on both sides of it. */
+fun parkedOf(trips: List<TripSummary>): Parked? {
+    val told = trips.filter { it.startMillis != null }.sortedBy { it.startMillis }
+    return told.zipWithNext().reversed().firstNotNullOfOrNull { (left, back) ->
+        val hours = (back.startMillis!! - left.startMillis!!) / 3_600_000.0 - left.seconds / 3600
+        val before = left.battery?.let { it.lastPercent ?: it.chargePercent }
+        val after = back.battery?.chargePercent
+        if (hours >= STOP_HOURS && before != null && after != null) Parked(hours, before, after) else null
+    }
+}
+
+fun parkedText(stop: Parked): String {
+    val time = if (stop.hours < 48) "${stop.hours.roundToInt()} h" else "${(stop.hours / 24).roundToInt()} days"
+    val told = "Last stop, $time: ${stop.before} % before, ${stop.after} % after."
+    return told + when {
+        stop.lost >= 1 && stop.hours >= 6 -> " About ${show(stop.lost / stop.hours * 24, 1)} % lost per day."
+        stop.lost >= 1 -> " ${stop.lost} % lost."
+        stop.lost == 0 -> " Nothing lost."
+        else -> " No loss seen. The car counts anew after a rest, so more is no gain."
+    }
+}
 
 /** What is null is left out. */
 internal fun keptNotes(notes: TurboNotes): JSONObject = JSONObject().put("cold", notes.coldStart).put("misfires", notes.misfires?.let { JSONArray(it) }).put("misfiresCold", notes.misfiresCold?.let { JSONArray(it) })
@@ -176,7 +208,7 @@ class Health(private val store: TripStore, private val cache: File) {
             null
         } ?: try {
             val report = reportOf(trip.csv)
-            JSONObject().put("km", report.km).put("odometer", report.odometerKm ?: JSONObject.NULL)
+            JSONObject().put("km", report.km).put("seconds", report.seconds).put("odometer", report.odometerKm ?: JSONObject.NULL)
                 .put("values", JSONObject(report.values.mapKeys { it.key.name })).put("notes", report.notes?.let(::keptNotes)).also { kept.writeText(it.toString()) }
         } catch (e: IOException) {
             return null // Not readable, or the storage is full. The other trips still count.
@@ -184,12 +216,12 @@ class Health(private val store: TripStore, private val cache: File) {
         val values = told.getJSONObject("values")
         return TripSummary(
             trip.id, trip.startMillis, told.getDouble("km"), if (told.isNull("odometer")) null else told.getDouble("odometer"),
-            Metric.entries.filter { values.has(it.name) }.associateWith { values.getDouble(it.name) }, codesOf(trip.info), batteryOf(trip.info), told.optJSONObject("notes")?.let(::notesOf),
+            Metric.entries.filter { values.has(it.name) }.associateWith { values.getDouble(it.name) }, codesOf(trip.info), batteryOf(trip.info), told.optJSONObject("notes")?.let(::notesOf), told.optDouble("seconds", 0.0),
         )
     }
 
     private companion object {
         /** A new number here makes every trip be read again. */
-        const val KEPT = ".health3.json"
+        const val KEPT = ".health4.json"
     }
 }

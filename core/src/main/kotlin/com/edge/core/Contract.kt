@@ -72,6 +72,8 @@ data class BatteryWatch(
     /** Days since a new battery was made known to the car. */
     val days: Int?,
     val chargePercent: Int?,
+    /** The same once more after the engine was switched off: what the battery had when the car was left. Null when that was not read. */
+    val lastPercent: Int? = null,
 )
 
 /** The newest reading of the trouble codes, asked for with [DriveEngine.readCodes]. */

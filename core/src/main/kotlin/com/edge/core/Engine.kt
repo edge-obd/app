@@ -67,6 +67,7 @@ private const val SLOW_ROW_S = .6 // What a row takes over Bluetooth, on average
 private const val SLOW_ROOM = .16 // Requests a second for the readings that explain a trouble code.
 private const val QUICK_ROOM = .35
 private const val STOOD_S = 4.0 // The recording pauses while codes are read, so only at a real stop.
+private const val LEFT_AFTER_S = 20.0 // Longer than the engine rests at a traffic light most times. Read once in a trip.
 private const val BATTERY_AFTER_S = 20.0 // Into the trip, and only while the car stands.
 private const val ENGINE_OFF = "engine off"
 
@@ -353,6 +354,8 @@ internal class Engine(
 
     private var batteryTries = 0
     private var batteryDue = 0.0
+    private var batteryRead: Map<String, Any?>? = null
+    private var leftRead = false
 
     /** Once per trip, and once more a minute later if it did not work. */
     private fun batteryNow(adapter: Adapter) {
@@ -360,7 +363,17 @@ internal class Engine(
         batteryDue = pace.now() + 60
         val battery = adapter.readBattery() ?: return
         batteryTries = 0
-        keep("battery", linkedMapOf("t" to rounded(pace.now() - began, 2), "days" to battery.days, "charge" to battery.chargePercent))
+        val read: Map<String, Any?> = linkedMapOf("t" to rounded(pace.now() - began, 2), "days" to battery.days, "charge" to battery.chargePercent)
+        batteryRead = read
+        keep("battery", read)
+        battery.chargePercent?.let { show(live.copy(charge = it)) }
+    }
+
+    /** Once more when the engine was switched off, so that two trips tell what the battery lost while the car was parked. */
+    private fun batteryLeft(adapter: Adapter) {
+        leftRead = true
+        val battery = adapter.readBattery() ?: return
+        keep("battery", LinkedHashMap(batteryRead ?: linkedMapOf("days" to battery.days)).apply { put("lastT", rounded(pace.now() - began, 2)); put("last", battery.chargePercent) })
         battery.chargePercent?.let { show(live.copy(charge = it)) }
     }
 
@@ -543,6 +556,8 @@ internal class Engine(
             if (faults.isNotEmpty()) info["watched"] = watchedNow()
             batteryTries = if (settings.fordReads && car.hasBattery) 2 else 0
             batteryDue = start + BATTERY_AFTER_S
+            batteryRead = null
+            leftRead = !(settings.fordReads && car.hasBattery)
             lampDue = if (settings.codesOnNews) start + LAMP_AFTER_S else Double.MAX_VALUE
             codesTries = 3
             codesDue = start
@@ -689,6 +704,7 @@ internal class Engine(
         var rows = 0
         var empty = 0
         var offSince: Double? = null
+        var ran = false
         var syncedAt = start
         var shownAt = start
         var heardAt = start
@@ -794,6 +810,7 @@ internal class Engine(
                 // A hybrid drives with its engine stopped.
                 val still = listOf("010C", "010D").all { (values[it] ?: 0.0) == 0.0 }
                 offSince = if (still) offSince ?: now else null
+                if (values["010C"]?.let { it > 0 } == true) ran = true
                 if (now - shownAt >= SHOW_S) {
                     shownAt = now
                     val latest = LinkedHashMap<String, Double>()
@@ -802,6 +819,7 @@ internal class Engine(
                 }
                 stoodSince = if (values["010D"] == 0.0) stoodSince ?: now else null
                 if (batteryTries > 0 && now >= batteryDue && !missed && adapter.ready && values["010D"] == 0.0) batteryNow(adapter)
+                else if (ran && !leftRead && !missed && adapter.ready && offSince.let { it != null && now - it >= LEFT_AFTER_S }) batteryLeft(adapter)
                 else if (now >= lampDue && !missed && adapter.ready) lampNow(adapter)
                 else if (codesNews && codesTries > 0 && now >= codesDue && !missed && adapter.ready && stoodSince != null && now - stoodSince >= STOOD_S) codesAlone(adapter)
                 if (offSince != null && now - offSince > settings.engineOffMinutes * 60) return ENGINE_OFF

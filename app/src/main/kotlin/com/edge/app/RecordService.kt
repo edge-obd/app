@@ -12,7 +12,6 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import android.os.BatteryManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -30,7 +29,7 @@ import com.edge.core.Phase
 class RecordService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var opener: AdapterOpener
-    private lateinit var wakeLock: PowerManager.WakeLock
+    internal lateinit var wakeLock: PowerManager.WakeLock
     @Volatile private var phase: Phase? = null
     private var waitingSince: Long? = null // This and the next one: engine thread only.
     private var wasAbsent = false
@@ -38,9 +37,10 @@ class RecordService : Service() {
     private var shown = ""
     private var destroyed = false
     private val settings by lazy { AppSettings(this) }
-    private lateinit var wakeups: Wakeups
+    internal lateinit var wakeups: Wakeups
     private var resting = false // Main thread only, as the wakeups are.
     @Volatile private var woken = false // By [wakeups], and no trip since.
+    @Volatile private var driven = false // A trip ended since [watch] began, and no new one started.
     private val giveUp: Runnable = object : Runnable {
         override fun run() {
             // Plugged in but not usable now, because another app has it or the owner has not allowed it yet: keep trying.
@@ -65,7 +65,10 @@ class RecordService : Service() {
     override fun onCreate() {
         super.onCreate()
         opener = AdapterOpener(this)
-        wakeups = Wakeups(this) { power -> watch(woken = !power) } // Power in the socket means that the car was switched on: no false alarm.
+        wakeups = Wakeups(this) { sure ->
+            // Whoever looks at the demo has the phone in the hand. That is no car.
+            if (!sure && Runner.live.value.let { it.running && it.demo }) wakeups.on() else watch(woken = !sure)
+        }
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Edgetastic:recording")
         wakeLock.setReferenceCounted(false)
@@ -79,6 +82,11 @@ class RecordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStart = startId
         if (intent?.action == ACTION_STOP) {
+            // Nothing is being recorded: the owner only wants the phone to be quiet. The next drive still counts.
+            if (settings.autoRecord && realRunning() && phase != Phase.RECORDING) {
+                rest()
+                return START_STICKY
+            }
             Runner.stoppedByOwner = true
             endRest()
             stopReal()
@@ -116,6 +124,7 @@ class RecordService : Service() {
         shown = ""
         if (!realRunning() || Runner.live.value.stopping) {
             this.woken = woken
+            driven = false
             waitingSince = null
             idle = false
             holdAwake(true) // The phone was asleep a moment ago.
@@ -140,18 +149,18 @@ class RecordService : Service() {
     }
 
     /**
-     * How long to watch a car that does not answer. On its charger the phone can watch through a night, so that a cold
-     * start is seen from its first second. What a phone and an adapter take in that time does not hurt a car battery.
-     * Being woken can be a false alarm, so that is short: if the car does drive off, the next wake follows.
+     * How long to watch a car that does not answer. The car is off soon after a trip, so phone and adapter sleep then, on a charger too:
+     * each question keeps the adapter awake, and that takes from the car's battery. Being woken can be a false alarm. Without the adapter
+     * in reach the phone is not in the car.
      */
-    private fun patience(): Long = when {
-        woken -> WOKEN_MS
-        charging() -> ON_CHARGER_MS
-        Adapters.overBluetooth(this) -> GIVE_UP_MS
-        else -> WAIT_AWAKE_MS
+    private fun patience(phase: Phase): Long {
+        val near = phase == Phase.WAITING || phase == Phase.CONNECTING
+        return when {
+            driven -> AFTER_TRIP_MS
+            woken -> if (near) WOKEN_MS else WOKEN_ALONE_MS
+            else -> if (near) GIVE_UP_MS else ALONE_MS
+        }
     }
-
-    private fun charging() = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0 != 0
 
     /** On the engine thread, so the wake lock is taken before the processor can go to sleep. */
     internal fun onState(state: LiveState) {
@@ -160,15 +169,16 @@ class RecordService : Service() {
         phase = state.phase
         if (state.phase == Phase.RECORDING) {
             woken = false
+            driven = true
             idle = false
             main.removeCallbacks(letGo)
-            if (before != Phase.RECORDING && settings.autoRecord && charging()) lightUp()
+            if (before != Phase.RECORDING && settings.autoRecord) lightUp()
         } else if (!idle) {
             idle = true
             main.postDelayed(letGo, GIVE_UP_MS)
         }
         val auto = settings.autoRecord
-        val awake = stayAwake(state.phase, SystemClock.elapsedRealtime(), if (auto) patience() else WAIT_AWAKE_MS)
+        val awake = stayAwake(state.phase, SystemClock.elapsedRealtime(), if (auto) patience(state.phase) else WAIT_AWAKE_MS)
         if (awake || !auto) holdAwake(awake) else main.post(::rest) // Awake until that is done.
         if (before != state.phase) {
             main.removeCallbacks(giveUp)
@@ -188,7 +198,7 @@ class RecordService : Service() {
         }
     }
 
-    /** The car drives and the phone hangs on its charger: the gauges come up by themselves, see [MainActivity]. */
+    /** The car drives: the gauges come up by themselves, see [MainActivity]. */
     @Suppress("DEPRECATION") // The newer ways need an activity, and Android lets a service open none.
     private fun lightUp() = (getSystemService(Context.POWER_SERVICE) as PowerManager)
         .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "Edgetastic:gauges").acquire(3_000)
@@ -264,7 +274,7 @@ class RecordService : Service() {
             .setAutoCancel(!running)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .apply { if (running) addAction(0, "Stop", stop) }
+            .apply { if (running) addAction(0, if (settings.autoRecord && title !in STOPS) "Sleep now" else "Stop", stop) }
             .build()
     }
 
@@ -273,10 +283,13 @@ class RecordService : Service() {
         private const val TAG = "EdgeService"
         private const val CHANNEL = "recording"
         private const val NOTIFICATION = 1
+        private val STOPS = setOf("Recording", "Parked") // Here the button ends it for good. Else the phone goes to sleep and wakes with the car.
         private const val WAIT_AWAKE_MS = 30 * 60_000L
         private const val GIVE_UP_MS = 10 * 60_000L // No adapter for this long: nothing left to do.
-        private const val WOKEN_MS = 3 * 60_000L
-        private const val ON_CHARGER_MS = 12 * 60 * 60_000L
+        private const val AFTER_TRIP_MS = 2 * 60_000L
+        private const val WOKEN_MS = 5 * 60_000L
+        private const val WOKEN_ALONE_MS = 60_000L
+        private const val ALONE_MS = 2 * 60_000L
 
         /** On the screen always allowed. From [StartReceiver] too, on most phones. False when Android refuses. */
         fun start(context: Context): Boolean = try {

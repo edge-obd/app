@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -65,7 +66,7 @@ private const val SWIPE_MS = 900L // From one end to the other.
 
 /** Two arrows with a fingertip between them that glides up and down: here a finger brings the next scenario. A tap does it too. */
 @Composable
-internal fun SwipeSign(go: (Int) -> Unit) {
+internal fun SwipeSign(narrow: Boolean, go: (Int) -> Unit) {
     val way = remember { mutableFloatStateOf(-.6f) }
     // Not an endless Compose animation: that one keeps the clock of the tests busy for minutes (seen on 2026-12-27).
     val still = LocalInspectionMode.current
@@ -76,52 +77,53 @@ internal fun SwipeSign(go: (Int) -> Unit) {
         }
     }
     Canvas(
-        Modifier.size(30.dp, 42.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { go(1) }.semantics { contentDescription = "Swipe up or down for another scenario" },
+        Modifier.size(if (narrow) 20.dp else 28.dp, 30.dp).clip(RoundedCornerShape(9.dp)).clickable(role = Role.Button) { go(1) }.semantics { contentDescription = "Swipe up or down for another scenario" },
     ) {
         // Read only while drawing, so that nothing but this small picture is made anew.
         val at = way.floatValue
         val middle = size.width / 2
         fun arrow(up: Boolean) {
             val side = if (up) -1 else 1
-            val y = size.height / 2 + side * 15.dp.toPx() + at * 1.5.dp.toPx()
-            val half = 6.dp.toPx()
+            val y = size.height / 2 + side * 12.dp.toPx() + at * 1.dp.toPx()
+            val half = 5.dp.toPx()
             // The one it glides to is the darker one.
             val colour = Color.Black.copy(alpha = .62f + .38f * (at * side))
-            for (end in listOf(-half, half)) drawLine(colour, Offset(middle + end, y - side * 5.dp.toPx()), Offset(middle, y), 3.dp.toPx(), StrokeCap.Round)
+            for (end in listOf(-half, half)) drawLine(colour, Offset(middle + end, y - side * 4.dp.toPx()), Offset(middle, y), 2.5.dp.toPx(), StrokeCap.Round)
         }
         arrow(true)
         arrow(false)
-        drawCircle(Color.Black, 4.5.dp.toPx(), Offset(middle, size.height / 2 + at * 5.dp.toPx()))
+        drawCircle(Color.Black, 3.dp.toPx(), Offset(middle, size.height / 2 + at * 3.dp.toPx()))
     }
 }
 
-/** The yellow bar of the demo. [tour] opens the guided tour. With [swipe] it shows that a finger brings another scenario. */
+/**
+ * The yellow bar of the demo, one thin line upright: the owner's wish of 2026-12-28. [tour] opens the guided tour. With [swipe] it shows that a finger
+ * brings another scenario.
+ */
 @Composable
 internal fun SimulatedBanner(narrow: Boolean, scene: String = "", tour: (() -> Unit)? = null, swipe: ((Int) -> Unit)? = null) {
-    val said: @Composable () -> Unit = {
-        Text(
-            if (scene.isEmpty()) (if (narrow) "Simulated,\nnot your car" else "Simulated, not your car")
-            else if (narrow) "Simulated:\n$scene" else "Simulated, not your car\nNow: ${scene.lowercase()}",
-            Modifier.padding(2.dp), color = Color.Black,
-            fontSize = if (narrow) 11.sp else 14.sp, lineHeight = if (narrow) 13.sp else 17.sp, fontWeight = FontWeight.Bold, textAlign = if (narrow || tour == null) TextAlign.Center else TextAlign.Start, maxLines = if (narrow) 3 else 2,
-        )
-    }
     val button: @Composable () -> Unit = {
         if (tour != null) Text(
-            if (!narrow) "▶  How this works" else if (swipe == null) "▶ How this\nworks" else "▶ How\nthis\nworks",
-            Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF14181C)).clickable(role = Role.Button, onClick = tour).padding(horizontal = if (!narrow) 14.dp else if (swipe == null) 6.dp else 3.dp, vertical = if (!narrow) 8.dp else if (swipe == null) 6.dp else 1.dp),
-            color = Ink.watch, fontSize = if (narrow) 11.sp else 15.sp, lineHeight = if (narrow) 13.sp else 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3,
+            if (narrow) "▶ How it\nworks" else "▶ How this works",
+            Modifier.clip(RoundedCornerShape(11.dp)).background(Color(0xFF14181C)).clickable(role = Role.Button, onClick = tour).padding(horizontal = if (narrow) 4.dp else 10.dp, vertical = if (narrow) 2.dp else 5.dp),
+            color = Ink.watch, fontSize = if (narrow) 10.sp else 12.sp, lineHeight = if (narrow) 12.sp else 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 0.sp, maxLines = 2,
         )
     }
     val bar = Modifier.fillMaxWidth().background(Ink.watch)
-    if (narrow) Column(bar.padding(vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-        said()
+    if (narrow) Column(bar.padding(vertical = 2.dp), Arrangement.spacedBy(1.dp), Alignment.CenterHorizontally) {
+        Text(
+            if (scene.isEmpty()) "Simulated,\nnot your car" else "Simulated:\n$scene", Modifier.padding(horizontal = 2.dp),
+            color = Color.Black, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 0.sp, maxLines = 3,
+        )
         // Beside each other: below them the names of the pages and what to look at need the height.
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { swipe?.let { SwipeSign(it) }; button() }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { swipe?.let { SwipeSign(true, it) }; button() }
     }
-    else Row(bar.padding(horizontal = 12.dp, vertical = 5.dp), if (tour == null) Arrangement.Center else Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    else Row(bar.padding(horizontal = 8.dp, vertical = 1.dp).heightIn(min = 28.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         // On the left, beside the name of the scenario.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { swipe?.let { SwipeSign(it) }; said() }
+        swipe?.let { SwipeSign(false, it) }
+        BoxWithConstraints(Modifier.weight(1f), if (tour == null) Alignment.Center else Alignment.CenterStart) {
+            Fit(if (scene.isEmpty()) "Simulated, not your car" else "Simulated: ${scene.lowercase()}", maxWidth, 14f, Color.Black, FontWeight.Bold)
+        }
         button()
     }
 }

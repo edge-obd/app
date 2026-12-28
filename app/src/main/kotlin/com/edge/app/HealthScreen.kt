@@ -322,6 +322,7 @@ private fun BatteryCard(trips: List<TripSummary>) {
     val charge = newest.chargePercent
     Section("Battery")
     Fold(Signs.BATTERY, "Charge", newest.days?.let { "$it days in the car" } ?: "Age not told", Ink.good, value = charge?.let { "$it %" } ?: DASH, always = charge?.let { { Bar(it / 100f, Ink.good) } }) {
+        parkedOf(trips)?.let { Text(parkedText(it), color = Ink.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
         for (line in batteryLines(trips, ::day)) Text(line, color = Ink.text, fontSize = 14.sp)
         Dim("As the car's body computer counts it. The days start over only when a new battery is made known to the car.")
     }

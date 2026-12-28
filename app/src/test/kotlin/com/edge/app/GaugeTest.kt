@@ -33,6 +33,9 @@ class GaugeTest {
             assertTrue("$name: clear of the one two above", 2 * place.step >= place.side + Stagger.GAP - 1)
             assertTrue("$name: inside", 2 * place.step + place.side <= height + 1)
         }
+        // Sideways the same is laid on its side. In one row they were 218 wide on the owner's phone.
+        val sideways = Stagger(345f, 686f, Stagger.MOST_SIDEWAYS)
+        assertTrue("${sideways.side}", sideways.side > 236 && 2 * sideways.step + sideways.side <= 687)
         // On the owner's phone two to a row are 172 wide.
         assertTrue("${Stagger(352f, 720f).side}", Stagger(352f, 720f).side > 220)
     }

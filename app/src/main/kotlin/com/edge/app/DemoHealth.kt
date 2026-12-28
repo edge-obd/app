@@ -28,7 +28,7 @@ internal fun demoTrips(car: CarProfile, now: Long): List<TripSummary> {
             put(Metric.CRUISE_TRIM, 1.5 + .7 * wave)
             if (n % 2 == 0) put(Metric.WARM_UP, 6.5 + .8 * wave)
             put(Metric.COOLANT_TOP, 95 + 1.5 * wave)
-            put(Metric.VOLTS, 14.2 + .05 * wave - .45 * late)
+            put(Metric.VOLTS, 14.2 + .05 * wave - .8 * late)
             if (guide.turbo) put(Metric.BOOST_RISE, 1.6 + .15 * wave)
             if (transmission) put(Metric.TRANS_TOP, 84 + 2 * wave + 10 * late)
             if (car === Cars.RAV4) put(Metric.TURNS, 28 + .2 * wave)

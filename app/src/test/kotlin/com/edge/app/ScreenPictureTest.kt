@@ -116,6 +116,7 @@ class ScreenPictureTest {
             }
             waitFor(1) { false }
             picture(screen.get().window.decorView, name)
+            if (name == "sideways-zones") assertTrue("the battery warning is ${sizeOf(screen.get().window.decorView, "Batt LOW")} sp", (sizeOf(screen.get().window.decorView, "Batt LOW") ?: 0f) >= 11)
             screen.pause().stop().destroy()
         }
     }
@@ -339,6 +340,14 @@ class ScreenPictureTest {
         }
     }.toMap()
 
+    /** How large the letters of a text are, in sp. */
+    private fun sizeOf(view: View, text: String): Float? = roots(view).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }.firstNotNullOfOrNull { node ->
+        if (node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } != text) return@firstNotNullOfOrNull null
+        val laid = mutableListOf<TextLayoutResult>()
+        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(laid)
+        laid.firstOrNull()?.layoutInput?.style?.fontSize?.value
+    }
+
     /** The car card on a narrow phone. SIMULATED: no car was asked. */
     @Test fun theCarCard() {
         val settings = AppSettings(RuntimeEnvironment.getApplication())
@@ -493,14 +502,28 @@ class ScreenPictureTest {
 
     /** Made-up recordings: a short one and one of many hours. */
     @Test fun recordings() {
-        RuntimeEnvironment.setQualifiers("w360dp-h330dp-xhdpi")
+        RuntimeEnvironment.setQualifiers("w360dp-h460dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
-            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page { for (seconds in listOf(754.0, 40_354.0)) TripCard(madeUp(seconds), seconds > 1000, seconds > 1000, {}, {}, {}, {}) } } }
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { Page { for ((i, seconds) in listOf(754.0, 40_354.0, 1_260.0).withIndex()) TripCard(madeUp(seconds).copy(startMillis = 1_795_885_620_000), i == 1, Sent.entries[i], {}, {}, {}, {}) } } }
         }
         waitFor(1) { false }
         picture(screen.get().window.decorView, "recordings")
+        val words = textsOf(screen.get().window.decorView)
+        for (one in Sent.entries) assertEquals("${one.word} stands there in full", false, words[one.word])
+        assertTrue("cut off: ${words.filterValues { it }.keys}", words.none { it.value })
         screen.pause().stop().destroy()
+    }
+
+    @Test fun aTripTellsWhetherItWasUploaded() {
+        fun trip(state: InCloud?, uploaded: Boolean = false) = madeUp(60.0).copy(uploaded = uploaded, cloud = state?.let { CloudMark("one", it) })
+        assertEquals(Sent.THERE, sentOf(trip(InCloud.SENT), there = true, sending = true))
+        assertEquals("deleted there", Sent.NOT, sentOf(trip(InCloud.SENT), there = false, sending = true))
+        assertEquals("the owner's own place", Sent.THERE, sentOf(trip(null, uploaded = true), there = false, sending = false))
+        assertEquals(Sent.WAITING, sentOf(trip(null), there = false, sending = true))
+        assertEquals("on its way when the net broke", Sent.WAITING, sentOf(trip(InCloud.WAITING), there = false, sending = true))
+        assertEquals("sending is off", Sent.NOT, sentOf(trip(null), there = false, sending = false))
+        assertEquals(Sent.NOT, sentOf(trip(InCloud.OUT), there = false, sending = true))
     }
 
     /** In the demo both pages have something to show, and the owner's own service list stays as it is. */

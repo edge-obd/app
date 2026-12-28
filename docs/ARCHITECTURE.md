@@ -81,7 +81,7 @@ These are fixed rules. A learned model looks at shared drives in the cloud, for 
 
 ## App: screens and service
 
-`RecordService.kt` records in the background. `Wakeups.kt` ends the rest of a parked car when the phone moves or gets power. The motion sensor is used for nothing else, and nothing of it is stored.
+`RecordService.kt` records in the background. `Wakeups.kt` ends the rest of a parked car when the phone moves, is taken in hand or gets power, or when the car's own Bluetooth connects to it. The motion sensors are used for nothing else, and nothing of it is stored.
 
 `CarGuide.kt` holds what the app shows and says about each car: gauges, limits and where to look first. The screens are Jetpack Compose, and the gauges are drawn by our own code: `Gauge.kt`, `SharedDial.kt` for the three large ones and `EdgeDial.kt` for the small ones. `Wear.kt` compares the parts with the car's first trips. `Tour.kt` is the tour in the demo.
 

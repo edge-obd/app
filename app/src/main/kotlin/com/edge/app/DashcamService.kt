@@ -97,7 +97,7 @@ class DashcamService : Service() {
         if (intent?.action == ACTION_TRY) tryOut()
         if (work == null) {
             store.clean()
-            work = scope.launch { while (true) { step(); delay(STEP_MS) } }
+            work = scope.launch { while (true) { step(); delay(if (Runner.live.value.resting) REST_MS else STEP_MS) } }
         }
         return START_NOT_STICKY // Started again by Android it would get no camera.
     }
@@ -181,6 +181,7 @@ class DashcamService : Service() {
         private const val NOTIFICATION = 2
         private const val ACTION_TRY = "com.edge.app.TRY"
         private const val STEP_MS = 500L
+        private const val REST_MS = 5_000L // Parked, with the phone asleep.
         private const val AGAIN_MS = 30_000L
         private const val OFF_MS = 20_000L
 

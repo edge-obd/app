@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edge.core.Cars
@@ -125,7 +126,7 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
                 AnalysisOfNewest(said, { name -> trips.orEmpty().find { it.cloud?.name == name }?.let(::titleOf) }) { name -> trips.orEmpty().find { it.cloud?.name == name }?.let { opened = it.id } }
             }
             items(trips.orEmpty(), key = { it.id }) { trip ->
-                TripCard(trip, trip.id in filmed, isThere(trip, inCloud), { opened = trip.id }, {
+                TripCard(trip, trip.id in filmed, sentOf(trip, isThere(trip, inCloud), settings.sending), { opened = trip.id }, {
                     if (trip.id in filmed) toShare = trip else message = shareFiles(context, trip.files)
                 }, { copy(listOf(trip)) }, { toDelete = trip })
             }
@@ -226,10 +227,10 @@ private fun DemoTrip(car: CarProfile, here: Boolean) {
 
 /** The time has a place of its own on the right and never breaks, however long the drive was. */
 @Composable
-internal fun TripCard(trip: Trip, filmed: Boolean, inCloud: Boolean, open: () -> Unit, share: () -> Unit, copy: () -> Unit, delete: () -> Unit) = Card {
+internal fun TripCard(trip: Trip, filmed: Boolean, sent: Sent, open: () -> Unit, share: () -> Unit, copy: () -> Unit, delete: () -> Unit) = Card {
     // Start and length each on one line of their own, however long the trip was.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Badge(Signs.ROAD, if (trip.uploaded || inCloud) Ink.good else Ink.cold)
+        Badge(Signs.ROAD, if (sent == Sent.THERE) Ink.good else Ink.cold)
         Column(Modifier.weight(1f)) {
             Text(titleOf(trip), color = Ink.text, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,8 +238,14 @@ internal fun TripCard(trip: Trip, filmed: Boolean, inCloud: Boolean, open: () ->
                 Text(detailsOf(trip), color = Ink.dim, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
-        if (inCloud) Icon(Signs.CLOUD, "In the cloud", Modifier.size(24.dp), tint = Ink.good)
-        if (filmed) Icon(Signs.VIDEO, "With video", Modifier.size(26.dp), tint = Ink.cold)
+        val colour = when (sent) { Sent.THERE -> Ink.good; Sent.WAITING -> Ink.cold; Sent.NOT -> Ink.dim }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { // Together, so that day and time keep their room.
+                if (filmed) Icon(Signs.VIDEO, "With video", Modifier.size(24.dp), tint = Ink.cold)
+                Icon(sent.sign, null, Modifier.size(24.dp), tint = colour)
+            }
+            Text(sent.word, color = colour, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false)
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Quiet("Open", onClick = open)
@@ -246,6 +253,16 @@ internal fun TripCard(trip: Trip, filmed: Boolean, inCloud: Boolean, open: () ->
         Quiet("Copy", Ink.grey, onClick = copy)
         Quiet("Delete", Ink.over, onClick = delete)
     }
+}
+
+/** Whether a trip has left the phone: with the trip on its card, so that nobody has to guess. */
+internal enum class Sent(val word: String, val sign: ImageVector) { THERE("Uploaded", Signs.CLOUD_DONE), WAITING("Waiting", Signs.CLOUD), NOT("Not sent", Signs.CLOUD_OFF) }
+
+/** [there]: in the cloud. [Trip.uploaded] is the same for a place of the owner's own. A trip that was deleted there does not go again. */
+internal fun sentOf(trip: Trip, there: Boolean, sending: Boolean): Sent = when {
+    there || trip.uploaded -> Sent.THERE
+    sending && (trip.cloud == null || trip.cloud.state == InCloud.WAITING) -> Sent.WAITING
+    else -> Sent.NOT
 }
 
 /** Sent, and not gone from there since. Without an answer from the cloud the phone's own note counts. */

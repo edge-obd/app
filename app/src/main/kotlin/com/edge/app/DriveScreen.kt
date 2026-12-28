@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -27,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +90,8 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
         val sideways = !strip || maxWidth > maxHeight
         val single = sideways && inOneRow(guide, if (strip) maxWidth - SIDE else maxWidth, maxHeight)
         if (sideways) Row(Modifier.fillMaxSize()) {
-            if (single) Column(Modifier.weight(1f).fillMaxHeight().padding(start = leftEdge(), end = APART)) {
+            if (single && guide.dials.size == 3) StaggeredSideways(live, guide, Modifier.weight(1f).fillMaxHeight().padding(start = leftEdge(), end = 4.dp))
+            else if (single) Column(Modifier.weight(1f).fillMaxHeight().padding(start = leftEdge(), end = APART)) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Dials(d, guide, guide.dials, guide.dials.size, APART, Modifier.fillMaxWidth(), 0.dp) }
                 // The same small dials as upright, cut by the lower edge of the screen: the owner's wish of 2026-12-27.
                 Row(Modifier.height(this@BoxWithConstraints.maxHeight * HILLS).fillMaxWidth(), Arrangement.spacedBy(APART)) {
@@ -105,7 +108,7 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
             val aside = three && (live.demo || live.running && adapter != AdapterStatus.NEEDS_PERMISSION)
             if (!aside) StatusLine(live, stale, adapter, actions, 18.sp)
             if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter, toSettings)
-            if (three) Staggered(live, guide, Modifier.weight(1f).fillMaxWidth(), aside && statusText(live, stale, adapter).length > SHORT) { if (aside) StatusLine(live, stale, adapter, actions, 14.sp, TextAlign.Center) }
+            if (three) Staggered(live, guide, Modifier.weight(1f).fillMaxWidth(), aside && statusText(live, stale, adapter).length > SHORT) { if (aside) Box(Modifier.padding(top = if (live.demo) 4.dp else 0.dp)) { StatusLine(live, stale, adapter, actions, 14.sp, TextAlign.Center) } }
             else {
                 Dials(d, guide, guide.dials, 2, 4.dp, Modifier.weight(1f).fillMaxWidth())
                 Extras(live, false)
@@ -145,54 +148,96 @@ private fun Staggered(live: Runner.Live, guide: CarGuide, modifier: Modifier, lo
             // Its middle is the very edge of the screen: the page keeps a little free there.
             EdgeDial(one, if (right) Edge.RIGHT else Edge.LEFT, Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).offset(x = if (right) PAGE_EDGE else -PAGE_EDGE).size(radius, radius * 2))
         }
-        if (warning.text.isEmpty()) return
-        val density = LocalDensity.current
-        val measurer = rememberTextMeasurer()
-        fun letters(scale: Float) = with(density) { (WARNING_LETTERS * scale).toSp() }
-        val (name, word) = warning.text.substringBeforeLast(' ') to warning.text.substringAfterLast(' ')
-        // The room of the dials is always the same, so this is looked for once and not with each reading.
-        val (spot, wide, high) = remember(warning.text, place, density) {
-            val both = listOf(name, word).map { measurer.measure(it, TextStyle(fontSize = letters(1f), lineHeight = letters(1.15f), fontWeight = FontWeight.Bold)).size }
-            val wide = with(density) { both.maxOf { it.width }.toDp() }.value + WARNING_SIGN.value + 6
-            val high = maxOf(with(density) { both.sumOf { it.height }.toDp() }.value, WARNING_SIGN.value)
-            val all = (0..2).flatMap { i ->
+        // The pointer of the long-term trim reaches out of its dial, and stands low when the trim is high.
+        val all = remember(place, radius) {
+            (0..2).flatMap { i ->
                 val middle = place.step * i + side.value / 2
                 val onLeft = i % 2 == 0
-                // The pointer of the long-term trim reaches out of its dial, and stands low when the trim is high.
-                val reach = if (guide.dials[i] == Show.FUEL) OVER_RIM.value else 0f
                 listOf(
-                    Round((if (onLeft) left else left + free).value + side.value / 2, middle, side.value / 2 + reach),
+                    Round((if (onLeft) left else left + free).value + side.value / 2, middle, side.value / 2 + reachOf(guide.dials[i])),
                     Round((if (onLeft) maxWidth + PAGE_EDGE else -PAGE_EDGE).value, middle, radius.value),
                 )
             }
-            Triple(spotFor(wide, high, all[which * 2], all - all[which * 2], maxWidth.value, maxHeight.value), wide, high)
         }
-        val colour = if (warning.level == Level.OVER) Ink.over else Ink.watch
-        Row(
-            Modifier.offset((spot.x - wide * spot.scale / 2).dp, (spot.y - high * spot.scale / 2).dp).requiredSize((wide * spot.scale).dp, (high * spot.scale).dp)
-                .semantics(mergeDescendants = true) {},
-            Arrangement.spacedBy((4 * spot.scale).dp), Alignment.CenterVertically,
-        ) {
-            Icon(warning.sign, null, Modifier.size(WARNING_SIGN * spot.scale), tint = colour)
-            Column { for (one in listOf(name, word)) Text(one, color = colour, fontSize = letters(spot.scale), lineHeight = letters(spot.scale * 1.15f), fontWeight = FontWeight.Bold, letterSpacing = 0.sp, maxLines = 1, softWrap = false) }
-        }
+        WarningBeside(warning, all, which * 2, maxWidth.value, maxHeight.value)
     }
     Beside(0, load, long, status)
     Beside(1, misfires) {}
     Beside(2, battery) {}
 }
 
+/** How far the pointer on the rim reaches out of a dial where a warning could stand. */
+private fun reachOf(what: Show) = if (what == Show.FUEL) OVER_RIM.value else 0f
+
+/** A warning in two words with its sign, in the free room beside the dial [own] of [all]. It touches none of them. */
+@Composable
+private fun WarningBeside(warning: Warning, all: List<Round>, own: Int, pageWide: Float, pageHigh: Float) {
+    if (warning.text.isEmpty()) return
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    fun letters(scale: Float) = with(density) { (WARNING_LETTERS * scale).toSp() }
+    val (name, word) = warning.text.substringBeforeLast(' ') to warning.text.substringAfterLast(' ')
+    // The room of the dials is always the same, so this is looked for once and not with each reading.
+    val (spot, wide, high) = remember(warning.text, all, density) {
+        val both = listOf(name, word).map { measurer.measure(it, TextStyle(fontSize = letters(1f), lineHeight = letters(1.15f), fontWeight = FontWeight.Bold)).size }
+        val wide = with(density) { both.maxOf { it.width }.toDp() }.value + WARNING_SIGN.value + 6
+        val high = maxOf(with(density) { both.sumOf { it.height }.toDp() }.value, WARNING_SIGN.value)
+        Triple(spotFor(wide, high, all[own], all - all[own], pageWide, pageHigh), wide, high)
+    }
+    val colour = if (warning.level == Level.OVER) Ink.over else Ink.watch
+    Row(
+        Modifier.offset((spot.x - wide * spot.scale / 2).dp, (spot.y - high * spot.scale / 2).dp).requiredSize((wide * spot.scale).dp, (high * spot.scale).dp)
+            .semantics(mergeDescendants = true) {},
+        Arrangement.spacedBy((4 * spot.scale).dp), Alignment.CenterVertically,
+    ) {
+        Icon(warning.sign, null, Modifier.size(WARNING_SIGN * spot.scale), tint = colour)
+        Column { for (one in listOf(name, word)) Text(one, color = colour, fontSize = letters(spot.scale), lineHeight = letters(spot.scale * 1.15f), fontWeight = FontWeight.Bold, letterSpacing = 0.sp, maxLines = 1, softWrap = false) }
+    }
+}
+
+/**
+ * The same with the phone sideways: high, low, high, so each reaches into the gap beside the one before and all three are larger than in one row.
+ * The small dials are cut in half by the edges of the screen, below the high ones and above the low one. The owner's wish of 2026-12-28.
+ */
+@Composable
+private fun StaggeredSideways(live: Runner.Live, guide: CarGuide, modifier: Modifier) = BoxWithConstraints(modifier) {
+    // The pointers that reach out of the outer dials need room at the upper edge. To the left the page keeps it free.
+    val top = OVER_RIM
+    val low = 4.dp
+    val place = remember(maxWidth, maxHeight) { Stagger((maxHeight - top - low).value, maxWidth.value, Stagger.MOST_SIDEWAYS) }
+    val side = place.side.dp
+    val free = maxHeight - top - low - side
+    val radius = minOf(maxHeight * HILLS, free - FROM_DIAL + low)
+    val (battery, misfires, load) = extras(live)
+    CompositionLocalProvider(Bare provides true) {
+        guide.dials.forEachIndexed { i, what -> CarDial(what, live.drive, guide, Modifier.offset((place.step * i).dp, if (i % 2 == 0) top else top + free).size(side)) }
+    }
+    // The one that hangs from the upper edge has the least room to its sides, so it holds the one without a picture.
+    for ((i, one) in listOf(misfires, load, battery).withIndex()) {
+        val middle = (place.step * i).dp + side / 2
+        EdgeDial(one, if (i % 2 == 0) Edge.BOTTOM else Edge.TOP, Modifier.offset(middle - radius, if (i % 2 == 0) maxHeight - radius else 0.dp).size(radius * 2, radius))
+    }
+    val all = remember(place, radius) {
+        (0..2).flatMap { i ->
+            val middle = place.step * i + side.value / 2
+            val high = i % 2 == 0
+            listOf(Round(middle, (if (high) top else top + free).value + side.value / 2, side.value / 2 + reachOf(guide.dials[i])), Round(middle, if (high) maxHeight.value else 0f, radius.value))
+        }
+    }
+    guide.dials.forEachIndexed { i, what -> WarningBeside(warningAt(what, live.drive), all, i * 2, maxWidth.value, maxHeight.value) }
+}
+
 /**
  * The largest three dials that fit into a room of [width] and [height] when they stand left, right, left. [side] is how wide each is, and
  * each stands [step] lower than the one above. None touches another.
  */
-internal class Stagger(private val width: Float, private val height: Float) {
+internal class Stagger(private val width: Float, private val height: Float, most: Float = MOST) {
     val side: Float
     val step: Float
 
     init {
         var fits = 0f
-        var tooLarge = width * MOST
+        var tooLarge = width * most
         if (height(tooLarge) <= height) fits = tooLarge
         else for (i in 1..20) {
             val middle = (fits + tooLarge) / 2
@@ -213,6 +258,9 @@ internal class Stagger(private val width: Float, private val height: Float) {
     companion object {
         /** More of the width would leave no room for words beside a dial. */
         private const val MOST = .68f
+
+        /** Sideways the words stand in a strip of their own, and only the small dials need room. */
+        const val MOST_SIDEWAYS = .75f
 
         /** So much that the pointer that reaches out of a dial does not touch the next one. */
         const val GAP = 10f
@@ -250,8 +298,8 @@ private fun leftEdge(): Dp {
     return (APART - kept).coerceAtLeast(OVER_RIM)
 }
 
-/** How high the small dials below the others are when the phone is held sideways, as a part of the screen. */
-private const val HILLS = .27f
+/** How high the small dials below the others are when the phone is held sideways, as a part of the screen. It was .27: way too big, the owner said on 2026-12-28. */
+private const val HILLS = .2f
 
 /** The strip beside the dials when the phone is held sideways. */
 internal val SIDE = 76.dp
@@ -490,22 +538,29 @@ private fun Words(text: AnnotatedString, colour: Color, size: TextUnit, lines: I
 private fun StatusLine(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, size: TextUnit, align: TextAlign = TextAlign.Start) {
     val recording = live.state.phase == Phase.RECORDING
     val dashcam by Dashcam.state.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Beside(size < 14.sp && !recording && !live.demo) { words ->
         // The first drive of a car nobody knows yet: the dials are those for any car until it is picked.
         val context = LocalContext.current
         val unknown = remember { AppSettings(context) }.follow { carUnknown }
         val pick = recording && !live.demo && unknown && live.car === Cars.ANY
         Text(
-            statusText(live, stale, adapter, size < 14.sp) + (if (dashcam.filming) ", with video" else "") + if (pick) "\nPick your car in Settings." else "", Modifier.weight(1f), textAlign = align,
+            statusText(live, stale, adapter, size < 14.sp) + (if (dashcam.filming) ", with video" else "") + if (pick) "\nPick your car in Settings." else "", words, textAlign = align,
             color = if (recording && !stale) Ink.text else Ink.dim, fontSize = size, lineHeight = size * 1.2f, maxLines = (if (size < 18.sp) 4 else 2) + if (pick) 2 else 0, overflow = TextOverflow.Ellipsis,
         )
         // Shown only when nothing is being recorded, so there is nothing to tap on a drive.
         if (!recording && !live.demo) {
-            if (adapter == AdapterStatus.NEEDS_PERMISSION) Button(actions::allowAdapter) { Text("Allow") }
-            else if (adapter == AdapterStatus.READY && !live.running) Button(actions::startRecording) { Text("Start") }
+            val tight = if (size < 14.sp) PaddingValues(horizontal = 8.dp) else ButtonDefaults.ContentPadding // Beside the dials there is little room.
+            if (adapter == AdapterStatus.NEEDS_PERMISSION) Button(actions::allowAdapter, contentPadding = tight) { Text("Allow", maxLines = 1, softWrap = false) }
+            else if (adapter == AdapterStatus.READY && !live.running) Button(actions::startRecording, contentPadding = tight) { Text("Start", maxLines = 1, softWrap = false) }
         }
     }
 }
+
+/** Words and then a button: beside each other, or [below] each other where both do not fit. */
+@Composable
+private fun Beside(below: Boolean, content: @Composable (words: Modifier) -> Unit) =
+    if (below) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { content(Modifier) }
+    else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { content(Modifier.weight(1f)) }
 
 /** What to put right before a drive, once the adapter is in. */
 @Composable

@@ -100,11 +100,12 @@ internal fun missRing(past: List<RingPart?>): List<Tick?> = past.map { one ->
 private const val NORMAL = .5f // Of a cylinder's bar.
 
 /**
- * How high the bar of a cylinder is. Within the normal range half, and up to .7 for the one that missed most, so that it still shows which
+ * How high the bar of a cylinder is. 0 where nothing was missed, and that is said with a 0: the owner's wish of 2026-12-28. Within the normal range half, and up to .7 for the one that missed most, so that it still shows which
  * one it is. Yellow and red stand clearly above that. Null: the car told nothing about it, and the bar stays empty.
  */
 internal fun missBar(count: Int?, most: Int, level: Level): Float? = when {
     count == null -> null
+    count <= 0 -> 0f
     level == Level.OVER -> 1f
     level == Level.WATCH -> .85f
     else -> NORMAL + .2f * count / maxOf(10, most)
@@ -116,25 +117,26 @@ internal fun voltRing(past: List<RingPart?>): List<Tick?> = past.map { one ->
 }
 
 /** The edge of the screen that cuts a small dial in half. */
-internal enum class Edge { LEFT, RIGHT, BOTTOM }
+internal enum class Edge { LEFT, RIGHT, BOTTOM, TOP }
 
 /**
- * A small dial whose middle is the [edge] of the screen, so it looks like a C, or like a hill when the phone is held sideways. Its ring is
+ * A small dial whose middle is the [edge] of the screen, so it looks like a C, or like a hill or a bowl when the phone is held sideways. Its ring is
  * the last half hour, from the bottom to the top or from left to right. The owner's wishes of 2026-12-27.
  */
 @Composable
 internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
     val low = edge == Edge.BOTTOM
+    val flat = low || edge == Edge.TOP
     val right = edge == Edge.RIGHT
     BoxWithConstraints(
         // A layer of its own: the moving needles beside it do not make it draw its many bars again.
         modifier.semantics(mergeDescendants = true) {}.graphicsLayer {}.drawBehind {
             val rim = 2.dp.toPx()
-            val radius = (if (low) minOf(size.height, size.width / 2) else minOf(size.width, size.height / 2)) - rim * 2
-            val middle = if (low) Offset(size.width / 2, size.height) else Offset(if (right) size.width else 0f, size.height / 2)
-            // Seen from the bottom, over the side that is on the screen, to the top. Or from the left over the top to the right.
-            val turn = if (edge == Edge.LEFT) -1f else 1f
-            val start = if (low) 180f else 90f
+            val radius = (if (flat) minOf(size.height, size.width / 2) else minOf(size.width, size.height / 2)) - rim * 2
+            val middle = if (flat) Offset(size.width / 2, if (low) size.height else 0f) else Offset(if (right) size.width else 0f, size.height / 2)
+            // Seen from the bottom, over the side that is on the screen, to the top. Or from the left to the right.
+            val turn = if (edge == Edge.LEFT || edge == Edge.TOP) -1f else 1f
+            val start = if (flat) 180f else 90f
             fun at(part: Float, away: Float) = Math.toRadians(start + turn * 180.0 * part).let { middle + Offset((away * cos(it)).toFloat(), (away * sin(it)).toFloat()) }
             val corner = middle - Offset(radius, radius)
             val whole = Size(2 * radius, 2 * radius)
@@ -163,9 +165,9 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
             drawCircle(lit.copy(alpha = .25f), rim * 2.6f, now)
             drawCircle(lerp(lit, Color.White, .3f), rim * 1.3f, now)
         },
-        contentAlignment = if (low) Alignment.BottomCenter else if (right) Alignment.CenterEnd else Alignment.CenterStart,
+        contentAlignment = if (low) Alignment.BottomCenter else if (flat) Alignment.TopCenter else if (right) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        if (low) return@BoxWithConstraints Hill(one, minOf(maxHeight, maxWidth / 2) - 4.dp)
+        if (flat) return@BoxWithConstraints Hill(one, minOf(maxHeight, maxWidth / 2) - 4.dp, hangs = !low)
         val radius = minOf(maxWidth, maxHeight / 2) - 4.dp
         // Everything stands right at the edge of the screen, which is the middle of this dial: the owner's wish of 2026-12-27.
         val inside = radius * (1 - DEEP) - AT_EDGE - 5.dp
@@ -190,22 +192,26 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
 
 /** The same words in a dial that the lower edge cuts: there is more room to the sides and less above, so the picture stands beside the number. */
 @Composable
-private fun Hill(one: Extra, radius: Dp) {
+private fun Hill(one: Extra, radius: Dp, hangs: Boolean) {
     val inside = radius * (1 - DEEP) - 4.dp
     val picture = one.bars.isNotEmpty() || one.cell
     val room = if (picture) inside * .74f else inside * 1.5f
     val title = if (one.colour == Ink.text || one.colour == OLD) LETTERS else one.colour
-    Row(Modifier.padding(bottom = AT_EDGE), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
-        Column(if (picture) Modifier.width(room) else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-            if (one.unit != null) Digits(one.unit.first, one.unit.second, inside * .80f, subdued(one.colour))
-            else if (one.split != null) Row {
-                Fit(one.split.first, room * .5f, 27f, subdued(one.colour), FontWeight.Bold, Modifier.alignByBaseline())
-                Fit(one.split.second, room * .5f, 15f, subdued(one.colour), FontWeight.Bold, Modifier.alignByBaseline())
-            } else Fit(one.value, room, 27f, subdued(one.colour), FontWeight.Bold)
-            Named(one, room, title)
+    val below = picture && one.sign != null // A warning has two words and its sign: beside a picture it would be too small to read.
+    Column(Modifier.padding(bottom = if (hangs) 0.dp else AT_EDGE, top = if (hangs) 2.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (hangs) Alignment.Top else if (below) Alignment.CenterVertically else Alignment.Bottom) {
+            Column(if (picture) Modifier.width(room) else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (one.unit != null) Digits(one.unit.first, one.unit.second, inside * .80f, subdued(one.colour))
+                else if (one.split != null) Row {
+                    Fit(one.split.first, room * .5f, 27f, subdued(one.colour), FontWeight.Bold, Modifier.alignByBaseline())
+                    Fit(one.split.second, room * .5f, 15f, subdued(one.colour), FontWeight.Bold, Modifier.alignByBaseline())
+                } else Fit(one.value, room, 27f, subdued(one.colour), FontWeight.Bold)
+                if (!below) Named(one, room, title)
+            }
+            if (one.bars.isNotEmpty()) Cylinders(one, Modifier.size(inside * .72f, inside * .62f))
+            if (one.cell) Cell(one.charge, Modifier.padding(bottom = if (below) 0.dp else 10.dp).size(inside * .66f, inside * .33f))
         }
-        if (one.bars.isNotEmpty()) Cylinders(one, Modifier.size(inside * .72f, inside * .62f))
-        if (one.cell) Cell(one.charge, Modifier.padding(bottom = 10.dp).size(inside * .66f, inside * .33f))
+        if (below) Named(one, inside * 1.5f, title)
     }
 }
 
@@ -228,7 +234,7 @@ private fun Named(one: Extra, room: Dp, title: Color) = Row(horizontalArrangemen
 
 /** One line of words as large as [most], or smaller so that it fits into [room]. */
 @Composable
-private fun Fit(text: String, room: Dp, most: Float, colour: Color, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier) {
+internal fun Fit(text: String, room: Dp, most: Float, colour: Color, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier) {
     val size = if (text.isBlank() || room <= 0.dp) most.sp else fitting(text, room, most, weight) // Nothing to measure: the size would be endless.
     Text(text.orNothing(), modifier, color = colour, fontSize = size, lineHeight = size * 1.12f, fontWeight = weight, letterSpacing = 0.sp, maxLines = 1, softWrap = false)
 }
@@ -249,12 +255,13 @@ internal fun fitting(text: String, room: Dp, most: Float, weight: FontWeight): T
 @Composable
 private fun Cylinders(one: Extra, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
+    val none = remember(measurer) { measurer.measure("0", TextStyle(color = LETTERS, fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
     val count = one.bars.size
     fun lit(i: Int) = one.levels.getOrElse(i) { Level.NONE }.takeIf { it != Level.NONE }?.let(::colourOf)
     val numbers = remember(count, one.levels) {
         (1..count).map { measurer.measure("$it", TextStyle(color = lit(it - 1) ?: LETTERS, fontSize = 10.sp, fontWeight = FontWeight.Bold)) }
     }
-    Canvas(modifier.clearAndSetSemantics { contentDescription = "Misfires by cylinder" }) {
+    Canvas(modifier.clearAndSetSemantics { contentDescription = "Misfires by cylinder" + if (one.bars.isNotEmpty() && one.bars.all { it == 0f }) ": none" else "" }) {
         val step = size.width / count
         val wide = minOf(step * .62f, 9.dp.toPx())
         val high = size.height - numbers[0].size.height - 1.dp.toPx()
@@ -270,6 +277,7 @@ private fun Cylinders(one: Extra, modifier: Modifier) {
                 val lines = (tall / (line * 1.8f)).toInt().coerceAtLeast(1)
                 for (n in 0 until lines) drawRect(lerp(colour.copy(alpha = .7f), lerp(colour, Color.White, .2f), n / lines.toFloat()), Offset(left, high - line - n * line * 1.8f), Size(wide, line))
             }
+            if (filled == 0f) drawText(none, topLeft = Offset(step * (i + .5f) - none.size.width / 2f, (high - none.size.height) / 2))
             val number = numbers[i]
             drawText(number, topLeft = Offset(step * (i + .5f) - number.size.width / 2f, size.height - number.size.height))
         }

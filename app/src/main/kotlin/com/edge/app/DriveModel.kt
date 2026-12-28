@@ -250,7 +250,7 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
         }
 
         // Only the Edge tells what boost it asks for at that place.
-        val load = systemLoad(rpm, state.reading("MAP (kPa)").value, state.reading("LOAD (%)").value ?: state.reading("LOAD_ABS (%)").value, slip.value, ownScale = atTurbo)
+        val load = systemLoad(rpm, state.reading("MAP (kPa)").value, state.reading("LOAD (%)").value ?: state.reading("LOAD_ABS (%)").value, slip.value, ownScale = atTurbo, state.reading("SPARKADV (deg)").value, stands = state.reading("VSS (km/h)").value == 0.0)
 
         return DriveView(
             coolant = coolant,

@@ -83,12 +83,12 @@ class ServiceTest {
         assertTrue(told.message, "needs your OK" in told.message!!)
     }
 
-    @Test fun startingShowsANotificationWithStop() {
+    @Test fun startingShowsANotificationWithSleepNow() {
         val service = Robolectric.buildService(RecordService::class.java, Intent(context, RecordService::class.java))
             .create().startCommand(0, 1)
         val notification = shadowOf(service.get()).lastForegroundNotification
         assertNotNull(notification)
-        assertEquals("Stop", notification.actions.single().title.toString())
+        assertEquals("nothing is recorded yet", "Sleep now", notification.actions.single().title.toString())
         service.destroy()
         assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld)
     }

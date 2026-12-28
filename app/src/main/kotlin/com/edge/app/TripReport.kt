@@ -95,6 +95,22 @@ private class Average(private val atLeast: Double = 10.0) {
     val value: Double? get() = if (seconds >= atLeast) sum / seconds else null
 }
 
+/** The highest mean over a full minute. Shorter trips have none. */
+internal class BestMinute {
+    private val held = ArrayDeque<Pair<Double, Double>>()
+    private var sum = 0.0
+    private var seconds = 0.0
+    var value: Double? = null
+        private set
+
+    fun add(value: Double, step: Double) {
+        if (step <= 0) return
+        held.addLast(value to step); sum += value * step; seconds += step
+        while (held.isNotEmpty() && seconds - held.first().second >= 60) held.removeFirst().let { (old, long) -> sum -= old * long; seconds -= long }
+        if (seconds >= 60) this.value = maxOf(this.value ?: 0.0, sum / seconds)
+    }
+}
+
 /**
  * Reads a finished trip and says what stands out. Simple checks with the limits of the Drive screen.
  * Missing readings are said to be missing, never guessed. Slow: not for the main thread.
@@ -127,7 +143,7 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
     val trimBank2 = Average()
     val idle = Average(20.0)
     val cruise = Average(20.0)
-    val charging = Average(20.0)
+    val charging = BestMinute()
     val keyOn = Average(2.0)
     var voltsHigh = 0.0
     var cooledDown = 0.0

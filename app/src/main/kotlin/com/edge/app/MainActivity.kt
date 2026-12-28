@@ -59,8 +59,12 @@ class MainActivity : ComponentActivity(), Actions {
         override fun onReceive(context: Context, intent: Intent) = checkAdapter()
     }
 
+    private var turned = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        turned = turning
+        turning = false
         val dark = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
         fullScreen()
@@ -121,8 +125,9 @@ class MainActivity : ComponentActivity(), Actions {
         super.onResume()
         // Like a dashcam: when the car is switched on, the gauges show without unlocking the phone.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setShowWhenLocked(AppSettings(this).autoRecord)
-        // On the screen now, so Android allows the recording service to start.
-        checkAdapter()
+        // On the screen now, so Android allows the recording service to start. Not only because the phone was turned, and not over the demo.
+        checkAdapter(look = !turned && !Runner.live.value.let { it.running && it.demo && !it.stopping })
+        turned = false
         DashcamService.start(this) // The camera too is given only to what starts now.
     }
 
@@ -139,6 +144,7 @@ class MainActivity : ComponentActivity(), Actions {
     override fun onStop() {
         super.onStop()
         sharing.stop()
+        turning = isChangingConfigurations
         if (!isChangingConfigurations) stopDemo() // The demo has no service to keep it alive.
     }
 
@@ -147,12 +153,12 @@ class MainActivity : ComponentActivity(), Actions {
         super.onDestroy()
     }
 
-    private fun checkAdapter() {
+    private fun checkAdapter(look: Boolean = true) {
         val status = Adapters.status(this)
         adapter.value = status
         when (status) {
             AdapterStatus.NONE, AdapterStatus.BLUETOOTH_OFF -> asked = null
-            AdapterStatus.READY -> if (!Runner.stoppedByOwner && !recording()) RecordService.start(this)
+            AdapterStatus.READY -> if (look && !Runner.stoppedByOwner && !recording()) RecordService.start(this)
             AdapterStatus.NEEDS_PERMISSION -> {
                 if (asked != (UsbAccess.find(UsbAccess.manager(this))?.deviceName ?: BLUETOOTH)) allowAdapter()
             }
@@ -208,6 +214,7 @@ class MainActivity : ComponentActivity(), Actions {
     }
 
     private companion object {
+        var turning = false // The page is built anew because the phone was turned. The next one asks for it.
         const val ASKED = "asked"
         const val BLUETOOTH = "bluetooth"
     }

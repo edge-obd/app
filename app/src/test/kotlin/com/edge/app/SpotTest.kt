@@ -25,6 +25,24 @@ class SpotTest {
         }
     }
 
+    @Test fun `sideways a warning touches no dial either`() {
+        for (width in listOf(686f, 708f)) {
+            val place = Stagger(345f, width, Stagger.MOST_SIDEWAYS)
+            val dials = (0..2).flatMap { i ->
+                val x = place.step * i + place.side / 2
+                // The last one is the trim, whose pointer reaches out of it.
+                listOf(Round(x, if (i % 2 == 0) 11 + place.side / 2 else 356 - place.side / 2, place.side / 2 + if (i == 2) 11 else 0), Round(x, if (i % 2 == 0) 360f else 0f, 72f))
+            }
+            for (own in 0..2) for (wide in listOf(62f, 84f)) {
+                val spot = spotFor(wide, 34f, dials[own * 2], dials - dials[own * 2], width, 360f)
+                val free = dials.minOf { it.clear(spot.x, spot.y, wide * spot.scale, 34 * spot.scale) }
+                println("sideways $width, dial $own of ${place.side}, $wide wide: $spot, $free free")
+                assertTrue("$own on $width: $spot, $free", free >= 4)
+                assertTrue("$spot", spot.x - wide * spot.scale / 2 >= 0 && spot.x + wide * spot.scale / 2 <= width && spot.y + 17 * spot.scale <= 360)
+            }
+        }
+    }
+
     @Test fun `with room below it stands in the middle of its dial`() {
         val dials = page(776f, 234f, 268f)
         val spot = spotFor(62f, 34f, dials[0], dials.drop(1), 360f, 776f)

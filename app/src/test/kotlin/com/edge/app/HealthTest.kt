@@ -50,10 +50,10 @@ class HealthTest {
         assertEquals("Last 13.0 V. 5 trips so far, a trend needs 6.", few.text)
         assertEquals(Level.NONE, few.level)
         assertEquals("Now 14.1 V, before 14.2 V. Steady.", trend(Metric.VOLTS, 14.2, 14.2, 14.2, 14.1, 14.1, 14.1).text)
-        val worse = trend(Metric.VOLTS, 14.2, 14.2, 14.2, 13.7, 13.6, 13.7)
+        val worse = trend(Metric.VOLTS, 14.2, 14.2, 14.2, 13.5, 13.4, 13.5)
         assertEquals(Level.WATCH, worse.level)
-        assertTrue(worse.text, worse.text.startsWith("Now 13.7 V, before 14.2 V. Worse than before."))
-        assertEquals("Now 14.2 V, before 13.6 V. Better than before.", trend(Metric.VOLTS, 13.6, 13.6, 13.6, 14.2, 14.2, 14.2).text)
+        assertTrue(worse.text, worse.text.startsWith("Now 13.5 V, before 14.2 V. Worse than before."))
+        assertEquals("Now 14.2 V, before 13.4 V. Better than before.", trend(Metric.VOLTS, 13.4, 13.4, 13.4, 14.2, 14.2, 14.2).text)
     }
 
     @Test fun `battery age and charge come out of the trip file, newest first`() {
@@ -70,9 +70,34 @@ class HealthTest {
         assertEquals(listOf("day 4: charge not told, 703 days in the car.", "day 3: 74 % charged, age not told.", "day 1: 79 % charged, 700 days in the car."), lines)
     }
 
-    /** Half a volt lost over 40 trips. Against all trips before, the old ones would sink along and hide it. */
+    @Test fun `a long stop tells what the battery lost`() {
+        val hour = 3_600_000L
+        fun trip(n: Int, startHour: Double, charge: Int?, last: Int? = null) =
+            TripSummary("Edge_USB_2026120${n}T080000Z_0000000$n", NOW + (startHour * hour).toLong(), 5.0, null, emptyMap(), null, com.edge.core.BatteryWatch(700, charge, last), seconds = 1800.0)
+        fun said(vararg trips: TripSummary) = parkedOf(trips.toList())?.let(::parkedText)
+        assertEquals("Last stop, 24 h: 90 % before, 86 % after. About 4.0 % lost per day.", said(trip(1, 0.0, 84, last = 90), trip(2, 24.5, 86)))
+        assertEquals("the charge at the start when the end was not read", "Last stop, 2 h: 90 % before, 90 % after. Nothing lost.", said(trip(1, 0.0, 90), trip(2, 2.5, 90)))
+        assertEquals("Last stop, 14 h: 84 % before, 90 % after. No loss seen. The car counts anew after a rest, so more is no gain.", said(trip(1, 0.0, 84), trip(2, 14.5, 90)))
+        assertEquals("the short one tells nothing, so the one before it", "Last stop, 5 h: 88 % before, 85 % after. 3 % lost.", said(trip(1, 0.0, 88), trip(2, 5.5, 85), trip(3, 6.2, 84)))
+        assertNull(said(trip(1, 0.0, null), trip(2, 9.0, 90)))
+        assertNull(said(trip(1, 0.0, 90)))
+        assertEquals(88, batteryOf(temp.newFile().apply { writeText("""{"battery":{"t":21.5,"days":700,"charge":79,"lastT":900,"last":88}}""") })?.lastPercent)
+    }
+
+    @Test fun `the best minute counts, not the time in which the car saves fuel`() {
+        val best = BestMinute()
+        repeat(59) { best.add(14.6, 1.0) }
+        assertNull("not a full minute yet", best.value)
+        best.add(14.6, 1.0)
+        repeat(600) { best.add(12.6, 1.0) }
+        assertEquals(14.6, best.value!!, .001)
+        repeat(20) { best.add(15.6, 1.0) }
+        assertEquals("a short peak is no minute", 14.6, best.value!!, .001)
+    }
+
+    /** Lost over 40 trips. Against all trips before, the old ones would sink along and hide it. */
     @Test fun `a slow change is seen against the first trips`() {
-        val sinking = DoubleArray(40) { 14.2 - .0125 * it }
+        val sinking = DoubleArray(40) { 14.2 - .02 * it }
         assertEquals(Level.WATCH, trend(Metric.VOLTS, *sinking).level)
         assertTrue(trend(Metric.VOLTS, *sinking).text, "before 14.1 V" in trend(Metric.VOLTS, *sinking).text)
         assertEquals("two odd trips among many", Level.NONE, trend(Metric.VOLTS, *(DoubleArray(18) { 14.2 } + doubleArrayOf(13.0, 13.0))).level)
