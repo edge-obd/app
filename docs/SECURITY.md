@@ -21,7 +21,7 @@ A tool that plugs into a car has to earn trust. This page says what protects you
 | read the identification number to find out which car it is, then drop it | | |
 | remove the oldest videos when their room is full | share a file | ask for your location |
 | look for a new version about once a day, until you switch that off | download and install a new version (Android asks too) | send videos to us |
-| | delete a trip | |
+| clear older trips that the cloud holds in full, once you agreed to share, until you switch that off | delete any other trip | |
 
 You can take each permission back in the app or in Android's settings.
 

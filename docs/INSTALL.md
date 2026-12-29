@@ -35,7 +35,7 @@ Open Edgetastic and follow [First start](USER_GUIDE.md#first-start) in the user 
 
 ## Before you remove the app
 
-**Removing it deletes your trips and videos.** Save them first:
+**Removing it deletes your trips and videos.** Archived drives are only in the cloud: with your key you can open them again. Save the others first:
 
 - Trips: on the Trips page tap *Pick folder*, then *Copy all to folder*. The files are yours to keep. The app cannot read them in again.
 - Videos: tap *Share* on the trip, then *Save to gallery* (Android 10 or newer).

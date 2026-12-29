@@ -121,6 +121,33 @@ class ScreenPictureTest {
         }
     }
 
+    /** The whole app with the phone turned to each side: the names of the pages stand on the other side, and every number is there in full. */
+    @Test fun turnedToEitherSide() {
+        val few = DriveView(
+            coolant = Reading(92.0), trans = Reading(84.0), oil = Reading(95.0, unproven = true), intake = 24.0, warmth = 1.0, engineRunning = true, boostAtTurbo = true, boost = 62.0, boostTarget = 78.0, boostMost = 96.0,
+            slip = Reading(14.0), rail = Reading(11000.0), railTarget = Reading(12400.0), trimShort = -1.6, trimLong = -1.5, volts = 14.2, charge = 62, load = 42.0, misfires = Reading(14.0), misfiresBy = listOf(1, 3, 0, 10),
+            misfireLevels = List(4) { Level.NONE }, past = List(90) { i -> RingPart(listOf(0.0, 4.0, 5.0, 6.0, 9.0, 14.0, 22.0, 35.0, 60.0, 95.0)[i / 4 % 10], (i / 25.0).coerceAtMost(1.0), if (i % 20 == 7) 3 else 0, 14.1) },
+        )
+        val live = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING, seconds = 754.0), drive = few, receivedAt = android.os.SystemClock.elapsedRealtime())
+        val drawn = listOf("turned-left" to false, "turned-right" to true, "turned-upright" to null).map { (name, right) ->
+            page(name, if (right == null) "w360dp-h752dp-xhdpi" else "w752dp-h360dp-land-xhdpi") {
+                androidx.compose.runtime.CompositionLocalProvider(LocalTurn provides right) { Pages(live, live, false, false, AdapterStatus.READY, LocalContext.current as MainActivity) }
+            }.also { assertTrue("$name $said", listOf("Load", "Misfires", "14", "Battery", "Settings").all { one -> said.keys.any { one in it } }) }
+        }
+        assertFalse("the same either way", drawn[0].sameAs(drawn[1]))
+    }
+
+    /** One line at the end of Trips, and what is behind it. */
+    @Test fun archivedDrives() {
+        page("archive", "w360dp-h560dp-xhdpi") {
+            Page {
+                ArchiveLine(23, false) {}; ArchiveLine(1, true) {}
+                ArchivedCard(madeUp(754.0).copy(archived = true), true, true, {}) {}; ArchivedCard(madeUp(40_354.0).copy(archived = true), false, false, {}) {}
+            }
+        }
+        assertTrue("cut off: $said", said.none { it.value })
+    }
+
     /** The owner saw the message run into the small dial on 2026-12-27. */
     @Test fun messagesStandClearOfTheTrip() {
         for ((name, size, state) in listOf(

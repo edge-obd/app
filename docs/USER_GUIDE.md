@@ -1,6 +1,6 @@
 # User guide
 
-*For Edgetastic 0.11.0. Information, not a diagnosis, and no warranty: [terms of use](TERMS_OF_USE.md).*
+*For Edgetastic 0.11.4. Information, not a diagnosis, and no warranty: [terms of use](TERMS_OF_USE.md).*
 
 The gauges your EcoBoost should have come with: boost, fuel pressure, heat, clean firing. Edgetastic reads your car, shows it on gauges and records your trips. It only reads and cannot change anything in the car. It works with other cars too, with fewer readings.
 
@@ -15,7 +15,7 @@ Not on your phone yet? Start with the [install guide](INSTALL.md). The pictures 
 - **First time with a car:** go [step by step](#first-time-with-a-car). If a light comes on in the car that was not on before, unplug the adapter.
 - **Not for electric cars.** Never plug it into an electric Smart: it could leave that car unable to drive.
 
-**What has been tried:** real drives of one car, a 2017 Ford Edge 2.0L. With the USB adapter OBDLink SX straight in the phone, and since 2026-12-27 over Bluetooth with the Vgate vLinker FD. Both work. Over Bluetooth some slower gauges were blank for a while on the first drives. Version 0.11.0 is meant to cure that, and no drive has confirmed it yet.
+**What has been tried:** real drives of one car, a 2017 Ford Edge 2.0L. With the USB adapter OBDLink SX straight in the phone, and since 2026-12-27 over Bluetooth with the Vgate vLinker FD. Both work. On the first Bluetooth drives some slower gauges stood blank most of the time. Since version 0.11.1 they do not: on a drive of 2026-12-28 the car was read about every 0.7 seconds, as over the cable, and transmission, boost and misfires were blank 2 to 4 % of the time.
 
 A full drive with the dashcam, a whole day of recording by itself and all other cars were tested with a simulated car only.
 
@@ -49,14 +49,14 @@ Tap *Start demo* in Settings. It simulates a drive until you leave the app, and 
 | Scenario | What to look at | Often behind it on an EcoBoost |
 |---|---|---|
 | Cold start | everything is blue, coolant warms first | nothing, this is normal |
-| Healthy pull | the fill (actual) follows the white line (requested) | nothing, this is normal |
+| Healthy pull | the boost needle (actual) follows the white line (requested) | nothing, this is normal |
 | Coolant leak inside | one cylinder misses after standing, then runs clean | coolant that seeps into a cylinder, known on some 1.5L and 2.0L |
 | Worn plug or coil | one cylinder misses only under boost | spark plugs, coils, boots |
-| Wastegate or leak | the fill, actual boost, stays short of the line, requested boost | wastegate actuator, a loose or split charge pipe |
+| Wastegate or leak | the needle, actual boost, stays short of the line, requested boost | wastegate actuator, a loose or split charge pipe |
 | Weak fuel pump | the fill, actual fuel pressure, falls behind the line, requested pressure | the high-pressure fuel pump |
 | Coolant loss | the coolant needle goes to yellow and red on a climb | a leak, the coolant pump |
 | Stuck purge valve | the fuel trim goes to yellow, then red | the purge valve, or air that leaks in |
-| Transmission slips | the slip needle leaves its green range | old fluid, a worn converter or clutch |
+| Transmission slips | the slip bar inside grows and turns yellow, then red | old fluid, a worn converter or clutch |
 | Towing uphill | the transmission gets too hot | heavy load, old fluid |
 | Not charging | the voltage falls | alternator, belt, cable |
 
@@ -114,6 +114,8 @@ An old Android phone can stay in the car as a second gauge display, next to the 
 
 Slide between the six pages, or tap a name. The names are at the bottom, or at the side when the phone is sideways.
 
+**Turn the phone and the screen turns with it**, to either side, also when the phone's own turning is switched off. Each gauge keeps its place in the mount and turns on the spot, so that its numbers stand upright.
+
 | Sign | Meaning |
 |---|---|
 | Blue | cold, or a reading without limits |
@@ -141,14 +143,13 @@ The gauges are chosen for your car. On the 2015 to 2018 Ford Edge 2.0L three lar
 | Gauge | On the needle | Inside |
 |---|---|---|
 | **Temp** | the coolant | the outer bar is the engine oil, the inner one the transmission fluid. The app works the oil out from other readings, it is not measured |
-| **Transf. Slip** | how much the torque converter slips, zero at the top | the boost |
+| **Boost** | the boost the engine has | how much the torque converter slips (*Transf. Slip*), zero at the top |
 | **Fuel Trim** | how much fuel the engine adds or takes away, zero at the top | the fuel rail pressure |
 
-- **The chrome fill is actual, the white line is requested.** That goes for boost and rail pressure. If the fill stays short of the line in a strong pull, something is missing: air in one case, fuel in the other.
-- **Boost has one more line.** Blue is the most on this drive.
-- **Temp** has a small chrome pointer on the rim: the air going into the engine.
-- **Slip:** the converter joins the engine and the automatic transmission, and slip is how much faster the engine turns. Yellow and red only when it slips although it should hold.
-- **Fuel Trim:** far from zero can point to an air leak, a sensor or the fuel supply. The chrome pointer on the rim is what the engine has learned over time. It warns only when the needle stays out there: 20 seconds past the yellow mark, or 10 past the red one.
+- **The needle or fill is actual, the white line is requested.** For boost compare the needle with the line on the scale, for rail pressure the chrome fill with the line inside. If it stays short of the line in a strong pull, something is missing: air in one case, fuel in the other.
+- **The small chrome pointer on the rim** adds one more thing to each: on Temp the air going into the engine, on Boost the most of this drive, on Fuel Trim what the engine has learned over time.
+- **Slip:** a short green bar at the top is good. The converter joins the engine and the automatic transmission, and slip is how much faster the engine turns. Yellow and red only when it slips although it should hold.
+- **Fuel Trim:** far from zero can point to an air leak, a sensor or the fuel supply. It warns only when the needle stays out there: 20 seconds past the yellow mark, or 10 past the red one.
 
 A warning stands at its gauge with a sign, such as a thermometer and *Coolant HOT*, clear of the other gauges. Boost and rail pressure have no limits, so they never turn yellow or red.
 
@@ -158,15 +159,23 @@ Three half dials stand at the edge of the screen, in the gaps beside the large o
 
 | Small dial | Inside | On the ring |
 |---|---|---|
-| **Load** | how hard the engine and the transmission work together, [calculated](#load) | a bar is work, longer when harder. A dot is next to no work. Blue means that something is still cold. White means that coolant, oil and transmission are warm: ready for strong acceleration |
-| **Misfires** | the number of this drive, and a bar for each cylinder | only dots while nothing was missed. A yellow line where the engine missed, longer for more |
+| **Load** | the total load of engine, transmission, turbo and alternator, [calculated](#load) | a bar is work, longer and brighter when harder. Low loads are drawn larger, so that small differences show. A dot is next to nothing. Blue means that something is still cold. Gray means that coolant, oil and transmission are warm: ready for strong acceleration |
+| **Misfires** | a bar for each cylinder, and from the first misfire on the number of this drive | only dots while nothing was missed. A yellow line where the engine missed, longer for more |
 | **Battery** | the voltage, and the charge as the car estimates it | the voltage. It should stay high while you drive. Yellow when it was too low |
 
-**A cylinder that missed nothing shows a 0. With a few misfires in the normal range its bar is about half full with gray lines**, a little higher for the one that missed most. It turns yellow at 14 and red at 19 misfires within 1000 turns of the engine, and stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
+**An empty bar means that this cylinder missed nothing. The more gray lines, the more misfires:** one, three and ten can be told apart at a glance. It turns yellow at 14 and red at 19 misfires within 1000 turns of the engine, and stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
 
 ### Load
 
-100 % is about the most the 2017 Edge gave on its recorded drives. It is the force of the engine, from the pressure in its manifold, times what the torque converter makes of it while you pull away. On that car a warm idle is about 8 %, a steady highway about 30 %, and a hard pull 70 % and more. How much a converter adds is a usual value, not a measured one. Right after a cold start the engine burns late on purpose, to heat its catalyst. While the car stands, that part is taken off, by an assumed share. Other cars show the engine load they tell themselves, which is higher at idle.
+100 % is about the most the 2017 Edge gave on its recorded drives. It says how hard the systems work together:
+
+- **Engine and transmission:** the force of the engine, from the pressure in its manifold, times what the torque converter makes of it while you pull away.
+- **Alternator:** its current, against the most seen on that car.
+- **Turbo:** its boost, against the most it can give.
+
+Alternator and turbo fill a part of the room that the engine leaves, so the total never passes 100. On that car a warm idle is about 15 %, a steady highway about 35 %, and a hard pull 80 % and more. How much a converter adds and how much each part counts are assumed, not measured. **Air conditioning** has no reading of its own. It shows only by what it costs the engine and the alternator. 100 % is not a fault: the ring stays gray.
+
+Right after a cold start the engine burns late on purpose, to heat its catalyst. While the car stands, that part is taken off, by an assumed share. Other cars start from the engine load they tell themselves, which is higher at idle, and leave out what they do not tell. *Total load* on the Readings page shows it over time.
 
 ### Slow readings
 
@@ -198,7 +207,7 @@ Every recorded trip. A camera means that it has video. The cloud on the right te
 | Blue with an arrow, *Waiting* | it goes out by itself with the next allowed network |
 | Gray and crossed out, *Not sent* | only on this phone: sending is off, or it was deleted from the cloud |
 
-Trips that are only there stand at the end.
+Trips that are only there stand at the end, and so does the [archive](#older-drives-the-archive).
 
 | Button | What it does |
 |---|---|
@@ -208,7 +217,18 @@ Trips that are only there stand at the end.
 | Delete | removes the trip and its video from this phone for good, after asking |
 | Pick folder, Copy all to folder | copies the data of all trips, without videos |
 
-The app never deletes a trip by itself.
+### Older drives: the archive
+
+The list shows the newest 10 drives. When you share with EDGE-OBD, older ones are cleared from this phone to save room, but only after the cloud has shown at that moment that it holds every row of them. They stand in one line at the end: tap *Show*, then *Open*, and the drive is fetched from the cloud.
+
+- **It stays on the phone** when it is waiting, not sent, or just open, and whenever there is no connection.
+- **Videos are never cleared this way**, and Health and code history go on counting archived drives.
+- **The copy in the cloud is the cleaned one:** the readings are all there, the time of day and the odometer stay on the phone.
+- **Deleting an archived drive deletes the last copy.** The app says so first.
+- *Delete all* in the cloud and a change of your key bring archived drives back to the phone first.
+- **To keep everything on the phone**, turn off *Archive older drives* in Settings, *Recording*. With sharing off nothing is cleared. If you send trips to a place of your own, older ones are only folded away.
+
+Otherwise the app never deletes a trip by itself.
 
 ### The page of a trip
 
@@ -405,11 +425,13 @@ Shared trips may help to learn what comes before a part fails. We are not there 
 |---|---|
 | Show my key | the key to your folder. **Write it down** and show it to no one. Nobody can replace a lost one |
 | Use a key I have | opens the same folder on another phone |
-| Delete all | empties your folder and turns sending off. Trips on this phone stay |
+| Delete all | empties your folder and turns sending off. Trips on this phone stay, and archived ones come back to it first |
 
 To remove one trip from the cloud, tap *Delete* on it, then *Delete only in the cloud*. Deleting it from the phone leaves the cloud copy.
 
 **What deleting does:** It is gone from your folder at once. An old copy stays in the storage history until we clear it, and what a model has learned from it stays.
+
+**Older drives:** once they are safe there, the phone may [clear its own copy](#older-drives-the-archive). It is not a backup service: copy what matters to you to a folder of your own.
 
 Before you remove the app, delete your trips from the cloud or keep the key. Without it nobody can tell which folder is yours.
 

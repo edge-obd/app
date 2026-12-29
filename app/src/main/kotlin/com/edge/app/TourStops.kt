@@ -39,9 +39,12 @@ private fun go(part: Float, from: Double, to: Double, after: Float = 0f, until: 
 
 private fun levelOf(value: Double, watch: Double, over: Double) = if (value >= over) Level.OVER else if (value >= watch) Level.WATCH else Level.NONE
 
+/** Loads of a mixed drive: standing, town, highway and a hard pull. */
+private val WORK = listOf(9.0, 22.0, 38.0, 14.0, 30.0, 61.0, 26.0, 33.0, 88.0, 18.0, 45.0)
+
 /** A made-up half hour, or its first [parts]. */
 private fun ring(parts: Int, volts: (Int) -> Double = { 14.2 }, misses: (Int) -> Int = { 0 }) = List(parts) { i ->
-    RingPart(if (i % 14 < 3) 0.0 else 45.0 + i % 40, (.1 + i / 45.0).coerceAtMost(1.0), misses(i), volts(i), volts(i) < limits.voltsLow)
+    RingPart(if (i % 14 < 3) 0.0 else WORK[i / 3 % WORK.size], (.1 + i / 45.0).coerceAtMost(1.0), misses(i), volts(i), volts(i) < limits.voltsLow)
 }
 
 /** A warm engine on an easy road. */
@@ -137,20 +140,20 @@ internal val TOUR = listOf(
         Slide("Running hot: look here first", hotter) { "Stop, engine off, let it cool. Never open it hot.\n" + first("Coolant level with the engine cold", "Leaks, hoses, water pump", "Fans and thermostat") + "\nNo reading shows the coolant level." },
     )),
     Stop("Boost", TURBO, boostShort, listOf(
-        Slide("Did the boost arrive?", boostArrives) { "Fill and number inside: the boost you actually have.\nWhite line: the boost the engine requests right now.\nBlue line: the most on this drive." },
+        Slide("Did the boost arrive?", boostArrives) { "Needle and bottom number: the boost you actually have.\nWhite line across the scale: the boost the engine requests right now.\nSmall chrome pointer at the rim: the most on this drive." },
         Slide("Where the numbers come from", boostArrives) { "Read from the car: the pressure at the turbo, the pressure it asks for, and the air outside.\nCalculated: the outside air is taken off. So zero means no boost." },
-        Slide("What is normal", boostArrives) { "Close to zero while you cruise. In a hard pull the white line, what is requested, jumps ahead. The fill, what you actually have, runs after it. That takes a moment, because the turbo has to spin up first." },
-        Slide("The fill stays short", boostShort) { "The white line shows what is requested, the fill what you actually have. Here the fill never gets to the line: air is missing. You may feel less power or hear a hiss." },
-        Slide("Its levels", boostShort) { "No yellow and no red: we found no limit for the boost of this engine. Compare the fill with the white line instead: actual with requested. Reaching the line is good. Staying well below it for a whole pull is a reason to look." },
+        Slide("What is normal", boostArrives) { "Close to zero while you cruise. In a hard pull the white line, what is requested, jumps ahead. The needle, what you actually have, runs after it. That takes a moment, because the turbo has to spin up first." },
+        Slide("The needle stays short", boostShort) { "The white line shows what is requested, the needle what you actually have. Here the needle never gets to the line: air is missing. You may feel less power or hear a hiss." },
+        Slide("Its levels", boostShort) { "No yellow and no red: we found no limit for the boost of this engine. Compare the needle with the white line instead: actual with requested. Reaching the line is good. Staying well below it for a whole pull is a reason to look." },
         Slide("Why an EcoBoost needs it", boostArrives) { "A small engine makes its power with the turbo. When boost goes missing, the engine feels weak long before anything breaks. The dash has no gauge for it." },
         Slide("Boost missing: look here first", boostShort) { first("Charge pipes and clamps: loose, split, oily", "Wastegate: its rod, clip and hoses", "Air filter", "Last the turbo itself") },
     )),
     Stop("Slip", TURBO, slips, listOf(
-        Slide("Is the transmission holding?", holds) { "Needle and bottom number: how much faster the engine turns than the transmission behind it, in turns per minute." },
+        Slide("Is the transmission holding?", holds) { "Bar and number inside: how much faster the engine turns than the transmission behind it, in turns per minute. Zero is at the top, and the bar grows to the right when the engine runs ahead." },
         Slide("Where the numbers come from", holds) { "Read from the car: the transmission's own computer compares the two sides and says the difference. It also says when it wants them locked together. The app only warns then." },
-        Slide("What is normal", holds) { "In the green it holds. When you pull away or it changes gear, it slips on purpose. The gauge does not warn then." },
+        Slide("What is normal", holds) { "A short green bar near the top: it holds. When you pull away or it changes gear, it slips on purpose. The gauge does not warn then." },
         Slide("Its levels", allSlips) { "Blue: it slips on purpose, as when you pull away.\nGreen: within ${limits.slipWatch.toInt()} turns per minute, it holds.\nYellow from ${limits.slipWatch.toInt()} and red from ${limits.slipOver.toInt()}, only while it should hold and only if it lasts for a moment." },
-        Slide("Why it matters", slips) { "Slip makes heat, and heat ages the fluid. Look at both: this needle, and the transmission bar on the Temp gauge. You may not feel a small slip at all." },
+        Slide("Why it matters", slips) { "Slip makes heat, and heat ages the fluid. Look at both: this bar, and the transmission bar on the Temp gauge. You may not feel a small slip at all." },
         Slide("It slips: look here first", slips) { first("Fluid level, color and smell", "When was the fluid changed last?", "At a shop: the converter clutch") },
     )),
     Stop("Fuel", Sight.Dial(Show.FUEL), trimLeaves, listOf(
@@ -163,9 +166,9 @@ internal val TOUR = listOf(
         Slide("Far out: look here first", trimLeaves) { "Right: air that leaks in, the purge valve, fuel pressure.\nLeft: an injector that leaks.\nFill short of the line: fuel level, the pump in the tank, the high-pressure pump.\nIf you smell fuel, do not drive." },
     )),
     Stop("Misfires", Sight.Small(1, false), oneMisses, listOf(
-        Slide("Every cylinder counted", oneMisses) { "Number: all misfires of this drive.\nOne bar for each cylinder: where they happened. A 0 in it: this one missed nothing.\nRing: when they happened, over the last half hour." },
+        Slide("Every cylinder counted", oneMisses) { "One bar for each cylinder: the more lines, the more misfires. Empty means it missed nothing.\nLarge number: all misfires of this drive. It appears with the first one.\nRing: when they happened, over the last half hour." },
         Slide("Where the numbers come from", fewMisses) { "Read from the car: its engine computer feels each cylinder that does not push, and counts.\nCalculated: how many of them fell into the last 1000 turns of the engine. The colors go by that, not by the total." },
-        Slide("What is normal", fewMisses) { "A few, spread over all cylinders. Then their bars are half full with gray lines. A cylinder that missed nothing shows a 0, and the ring shows small dots." },
+        Slide("What is normal", fewMisses) { "None, or a few spread over all cylinders. One misfire shows a few gray lines, ten show clearly more. As long as nothing was missed, the bars are empty and the ring shows small dots." },
         Slide("Its levels", oneMisses) { "For one cylinder, in 1000 turns of the engine:\nGray: below 14.\nYellow: from 14, close to where the car turns on its check engine light.\nRed: from 19, past it. Our test car gives this limit itself. For other cars it is assumed." },
         Slide("Why an EcoBoost needs it", oneMisses) { "Boost is hard on plugs and coils. On some 1.5L and 2.0L engines coolant can leak into a cylinder. The app cannot see that leak, but the same cylinder missing again and again is a reason to look." },
         Slide("One stands out: look here first", oneMisses) { first("Coolant level with the engine cold", "Plug and coil of that cylinder", "Swap the coil with a neighbor: do the misfires move along?", "The injector") },
@@ -179,10 +182,10 @@ internal val TOUR = listOf(
         Slide("What it cannot tell", charges) { "It cannot say how long a battery will last, or what drains a parked car. The Health page tells how much charge was lost while the car was parked." },
     )),
     Stop("Load", Sight.Small(2, true), works, listOf(
-        Slide("How hard is it working?", works) { "Number: engine and transmission together, from 0 to 100 percent. 100 is about the most our test engine ever gave." },
-        Slide("Where the numbers come from", works) { "Calculated: the air pressure in the engine shows its force. While the converter slips, it makes more of that force. How much more is assumed, with a usual value. After a cold start the engine burns late to heat its catalyst, and that part is taken off." },
-        Slide("The last half hour", works) { "On the ring a bar is work, longer when harder. A dot is next to no work. When the ring is full, the oldest part goes." },
-        Slide("Its levels", works) { "Blue: something is still cold. White: coolant, oil and transmission are all warm, ready for a strong pull. There is no yellow or red. Long blue bars are hard work on a cold engine, and that wears it." },
+        Slide("How hard is it working?", works) { "Number: the total load of engine, transmission, turbo and alternator together, from 0 to 100 percent. 100 is about the most our test engine ever gave." },
+        Slide("Where the numbers come from", works) { "Calculated: the air pressure in the engine shows its force, and a slipping converter makes more of it. The current of the alternator and the boost add their part. How much each counts is assumed.\nAir conditioning has no reading of its own. It shows by what it costs the engine and the alternator." },
+        Slide("The last half hour", works) { "On the ring a bar is work: longer and brighter when harder. Low loads are drawn larger, so that small differences show. A dot is next to nothing. When the ring is full, the oldest part goes." },
+        Slide("Its levels", works) { "Blue: something is still cold. Gray: coolant, oil and transmission are all warm, ready for a strong pull. Brighter gray only means more load. There is no yellow or red: 100 percent is not a fault. Long blue bars are hard work on a cold engine, and that wears it." },
     )),
 )
 

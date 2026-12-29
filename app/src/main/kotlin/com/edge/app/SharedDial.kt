@@ -35,6 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.remember
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -52,21 +53,20 @@ internal class Hand(val value: Double?, val colour: Color)
 /**
  * Another reading inside the scale, by its own [gauge], filled in its [colour] up to the value. Across it lies a thin white line at the [target].
  * With a [dash] there is no target: the same line in that color stands at the end of the fill and tells whose bar it is.
- * [most] of this drive is one more line in the blue of the needle. A [broad] one is as thick as two together. One with a [lead] comes softly out of its number, that many degrees before its scale begins.
+ * A [broad] one is as thick as two together. With a [zero] it fills from there to either side, and a gray line stands at it. One with a [lead] comes softly out of its number, that many degrees before its scale begins.
  */
 internal class Ring(
     val gauge: Gauge, val value: Double?, val target: Double?, val colour: Color, val dash: Color? = null,
-    val most: Double? = null, val broad: Boolean = false, val lead: Float = 0f,
+    val broad: Boolean = false, val lead: Float = 0f, val zero: Double? = null,
 ) {
     val soft get() = lead > 0f
 
     companion object {
         /**
-         * Boost and rail pressure: the bar is what really is there, the white line what the car asks for right now, the owner's wish of 2026-12-27.
+         * Rail pressure: the bar is what really is there, the white line what the car asks for right now, the owner's wish of 2026-12-27.
          * A car that does not tell what it asks for has no line.
          */
-        fun asked(gauge: Gauge, asked: Double?, arrived: Double?, colour: Color, most: Double? = null, broad: Boolean = false) =
-            Ring(gauge, arrived, asked, colour, most = most, broad = broad)
+        fun asked(gauge: Gauge, asked: Double?, arrived: Double?, colour: Color) = Ring(gauge, arrived, asked, colour)
     }
 }
 
@@ -75,12 +75,12 @@ internal class Ring(
  * [hands] go by the scale of [gauge]: the first is the needle. Its colors and its light belong to the hand number [lead].
  * Every number stands where its scale is, the owner's wish of 2026-12-27: [inside] are those of the [rings], large in the middle with their names. The [title] is only
  * for what all of them share, because the needle lies over it most of the time. The [outside] ones belong to the hands and stand at the bottom of the rim, the name in the color of the needle.
- * The [rings] lie inside the scale, the first one outermost. [rim] goes by the same scale as the needle and has the pointer of [TargetMark] on the rim.
+ * The [rings] lie inside the scale, the first one outermost. A white line across the scale stands where the car [asked] the needle to be. [rim] goes by the same scale as the needle and has the pointer of [TargetMark] on the rim.
  */
 @Composable
 internal fun SharedDial(
     title: String, inside: List<Other>, outside: List<Other>, gauge: Gauge, hands: List<Hand>, lead: Int, level: Level, usual: Usual?, modifier: Modifier,
-    bars: ClosedFloatingPointRange<Double>? = null, rings: List<Ring> = emptyList(), rim: Double? = null, waits: Boolean = false,
+    bars: ClosedFloatingPointRange<Double>? = null, rings: List<Ring> = emptyList(), rim: Double? = null, waits: Boolean = false, asked: Double? = null,
 ) = Box(modifier, contentAlignment = Alignment.Center) {
     val needles = hands.map { rememberGlide(gauge, it.value?.takeIf(Double::isFinite)?.let(gauge::fraction) ?: REST) }
     val known = hands[lead].value?.isFinite() == true
@@ -99,6 +99,7 @@ internal fun SharedDial(
             RangeBar(rememberGlide(gauge, gauge.fraction(bars.start)))
             RangeBar(rememberGlide(gauge, gauge.fraction(bars.endInclusive)))
         }
+        if (asked?.isFinite() == true) RangeBar(rememberGlide(gauge, gauge.fraction(asked)))
         // Without a reading there is no pointer: it would look like a very cold one.
         if (rim?.isFinite() == true) TargetMark(rememberGlide(gauge, gauge.fraction(rim)), rim = true)
         Needle(needles[0], hands[0].colour)
@@ -155,10 +156,10 @@ private fun Tube(ring: Ring, place: Float, wide: Float, lipped: Float) {
     val known = ring.value?.isFinite() == true
     val full = rememberGlide(ring.gauge, if (known) ring.gauge.fraction(ring.value!!) else 0f)
     val target = rememberGlide(ring.gauge, ring.target?.takeIf(Double::isFinite)?.let(ring.gauge::fraction) ?: 0f)
-    val most = rememberGlide(ring.gauge, ring.most?.let(ring.gauge::fraction) ?: 0f)
-    fun DrawScope.arc(paint: Brush, to: Float, wide: Float, alpha: Float = 1f, lead: Float = 0f) {
+    val zero = ring.zero?.let(ring.gauge::fraction)
+    fun DrawScope.arc(paint: Brush, to: Float, wide: Float, alpha: Float = 1f, lead: Float = 0f, from: Float = 0f) {
         val away = size.width / 2 * place
-        drawArc(paint, START - lead, SWEEP * to + lead, false, center - Offset(away, away), Size(2 * away, 2 * away), alpha, Stroke(size.width / 2 * wide, cap = StrokeCap.Round))
+        drawArc(paint, START + SWEEP * from - lead, SWEEP * (to - from) + lead, false, center - Offset(away, away), Size(2 * away, 2 * away), alpha, Stroke(size.width / 2 * wide, cap = StrokeCap.Round))
     }
     // The empty groove never changes, so it stays a finished picture.
     Spacer(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
@@ -193,7 +194,9 @@ private fun Tube(ring: Ring, place: Float, wide: Float, lipped: Float) {
         }
         onDrawBehind {
             if (known) {
-                val to = full.at.coerceAtLeast(.001f).let { if (ring.soft) it + TAIL else it }
+                val from = zero ?: 0f
+                val to = full.at.coerceAtLeast(.001f).let { if (ring.soft) it + TAIL else it }.let { if (abs(it - from) < .001f) from + .001f else it } // Right on its start it is still a drop.
+                fun arc(paint: Brush, to: Float, wide: Float, alpha: Float = 1f, lead: Float = 0f) = arc(paint, to, wide, alpha, lead, from)
                 fun bar() {
                     // Two beside each other would shine into one another.
                     if (!ring.soft) arc(light, to, wide + .080f, .09f)
@@ -214,7 +217,7 @@ private fun Tube(ring: Ring, place: Float, wide: Float, lipped: Float) {
                 drawLine(Color(0xFF07090B), from, end, radius * (thick + .024f), StrokeCap.Round)
                 drawLine(colour, from, end, radius * thick, StrokeCap.Round)
             }
-            if (ring.most != null) across(most.at, ICE, .016f)
+            if (zero != null) across(zero, MIDDLE, .012f)
             // The same line for all, a little thicker where its color has to tell whose bar it is.
             if (ring.dash != null && known) across(full.at, ring.dash, .022f) else if (ring.target != null) across(target.at, Color.White, .018f)
         }
@@ -233,6 +236,9 @@ private const val TAIL = .10f
 
 /** Degrees between the start of the fade's sweep and the start of the scale. */
 private const val BEFORE = 40f
+
+/** The line at the zero of a bar that fills to both sides. */
+private val MIDDLE = Color(0xFF9AA5AF)
 
 private val EMPTY = SolidColor(Color(0xFF0C0E10))
 private val FLOOR = SolidColor(Color(0xFF1D2226))

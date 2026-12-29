@@ -235,7 +235,8 @@ internal fun TourScreen(car: CarProfile, from: Int = 0, at: Float = 0f, plays: B
 private fun TourStage(leaf: Leaf, part: Float, guide: CarGuide, modifier: Modifier) = BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
     val drive = leaf.slide.view(part)
     when (val sight = leaf.sight) {
-        is Sight.Dial -> Dials(drive, guide, listOf(sight.what), 1, 0.dp, Modifier.padding(horizontal = 14.dp).size(minOf(maxWidth, maxHeight), maxHeight), 0.dp)
+        // The pointer on the rim reaches out of it, also at the top.
+        is Sight.Dial -> (maxHeight - 10.dp).let { high -> Dials(drive, guide, listOf(sight.what), 1, 0.dp, Modifier.padding(horizontal = 14.dp, vertical = 5.dp).size(minOf(maxWidth, high), high), 0.dp) }
         is Sight.Small -> {
             val live = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING, seconds = 754.0 + part * 20), drive = drive, car = guide.car)
             val radius = minOf(maxHeight / 2, maxWidth * .62f)

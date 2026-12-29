@@ -49,7 +49,7 @@ It adds gauges. It does not replace the ones in the car.
 
 ## Why it is different
 
-- **Requested against actual.** The bar fills with the boost and fuel pressure you actually have, the white line is what the engine requests. A gap that stays open is the story. So far on the [2015 to 2018 Edge 2.0L](#cars) only.
+- **Requested against actual.** The needle shows the boost and the chrome bar the fuel pressure you actually have, the white line is what the engine requests. A gap that stays open is the story. So far on the [2015 to 2018 Edge 2.0L](#cars) only.
 - **Yellow before the light.** Our limits are set lower than what turns on the check engine light, where that is known: misfires turn yellow at 14 per 1000 turns, the 2017 Edge's own line is about 19. That gives you time before a code surprises you. [How that works](docs/USER_GUIDE.md#why-yellow-comes-early)
 - **Your car against its own past.** After six trips, new ones are compared with the first ones of the same car, not with an average of other cars.
 - **It only reads.** It cannot clear a code, reset, program or switch anything. Each car has a fixed list of permitted requests, and no setting or file can add to it. [How that works](docs/SAFETY.md)
@@ -57,14 +57,14 @@ It adds gauges. It does not replace the ones in the car.
 
 ## Gauges that explain themselves
 
-Blue is cold, green is right, yellow is a warning, red means act. Three gauges hold it all: temperatures, slip with boost inside, fuel trim with rail pressure inside. Slip: [Edge 2.0L](#cars) only so far.
+Blue is cold, green is right, yellow is a warning, red means act. Three gauges hold it all: temperatures, boost with slip inside, fuel trim with rail pressure inside. Slip: [Edge 2.0L](#cars) only so far.
 
 ![Temperature gauge: coolant, transmission and oil on a climb that is too much for the coolant](media/gauge-coolant.gif)
 
 | | |
 |---|---|
-| ![Slip gauge with boost inside: the fill follows the white line](media/gauge-boost.gif)<br>**Boost.** The fill of the chrome bar is the actual boost, the white line what the engine requests. | ![Fuel trim gauge with rail pressure inside: the fill falls behind the line](media/gauge-rail.gif)<br>**Fuel rail.** The same bar and line. When the bar keeps falling behind, look at the fuel supply first. |
-| ![Slip gauge: pulling away, locked, slipping](media/gauge-slip.gif)<br>**Converter slip.** Blue while the transmission slips on purpose, yellow and red when it should hold. | ![Fuel trim gauge: from green to yellow and red](media/gauge-trim.gif)<br>**Fuel trim.** Straight up means nothing to correct. A lean shows which way the engine corrects. |
+| ![Boost gauge: the needle follows the white line](media/gauge-boost.gif)<br>**Boost.** The needle is the actual boost, the white line what the engine requests, the small pointer on the rim the most of this drive. | ![Fuel trim gauge with rail pressure inside: the fill falls behind the line](media/gauge-rail.gif)<br>**Fuel rail.** The chrome bar is actual, the white line requested. When the bar keeps falling behind, look at the fuel supply first. |
+| ![Slip inside the boost gauge: pulling away, locked, slipping](media/gauge-slip.gif)<br>**Converter slip, inside.** Blue while the transmission slips on purpose, yellow and red when it should hold. | ![Fuel trim gauge: from green to yellow and red](media/gauge-trim.gif)<br>**Fuel trim.** Straight up means nothing to correct. A lean shows which way the engine corrects. |
 
 ## Six pages
 
@@ -83,7 +83,7 @@ Blue is cold, green is right, yellow is a warning, red means act. Three gauges h
 
 ## Where it stands
 
-**Read on real drives:** one car, a 2017 Ford Edge 2.0L EcoBoost, with a USB adapter straight in the phone, and since 2026-12-27 over Bluetooth. Bluetooth works, but some slower gauges were blank for a while on the first drives. 0.11.0 is meant to cure that, and no drive has confirmed it yet.
+**Read on real drives:** one car, a 2017 Ford Edge 2.0L EcoBoost, with a USB adapter straight in the phone, and since 2026-12-27 over Bluetooth. Both work. On the first drives some slower gauges stood blank most of the time. Since 0.11.1 they do not: measured on 2026-12-28, about one round every 0.7 seconds, as over the cable.
 
 **Tested with a simulated car only:** everything else, also every other car. These pages call that SIMULATED.
 

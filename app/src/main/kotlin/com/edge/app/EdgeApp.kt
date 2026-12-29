@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -204,13 +205,19 @@ internal fun Pages(
             // At each stop the names come back. Their room is kept, or the dials would jump each time.
             else if (keep) Spacer(Modifier.height(high))
         } else Row(Modifier.fillMaxSize()) {
-            pages(Modifier.weight(1f).fillMaxHeight())
-            // The strip stands still while the pages slide.
-            Column(Modifier.width(SIDE).fillMaxHeight()) {
-                if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe)
-                if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f), !single) { go(Screen.SETTINGS) } else Spacer(Modifier.weight(1f))
-                if (!moving) SideTabs(Screen.entries[pager.targetPage], go)
+            // What is below the dials upright stays at the lower end of the phone: to the right, or to the left when its top is on the right.
+            val before = topToTheRight()
+            val strip = @Composable {
+                // The strip stands still while the pages slide.
+                Column(Modifier.width(SIDE).fillMaxHeight()) {
+                    if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe)
+                    if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f), !single) { go(Screen.SETTINGS) } else Spacer(Modifier.weight(1f))
+                    if (!moving) SideTabs(Screen.entries[pager.targetPage], go)
+                }
             }
+            if (before) strip()
+            key("pages") { pages(Modifier.weight(1f).fillMaxHeight()) }
+            if (!before) strip()
         }
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,10 +67,18 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
     var inCloud by remember { mutableStateOf<List<CloudTrip>?>(null) } // Null: not asked, or no answer.
     var fromCloud by remember { mutableStateOf<Pair<CloudTrip, Trip>?>(null) }
     var outOfCloud by remember { mutableStateOf<CloudTrip?>(null) }
+    var archived by remember { mutableStateOf<List<Trip>>(emptyList()) } // Only in the cloud, but known here.
+    var showOld by rememberSaveable { mutableStateOf(false) }
+    var oldOutOfCloud by remember { mutableStateOf<Trip?>(null) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) } // Still open after sliding to another page and back.
     LaunchedEffect(changes, live.state.phase) {
         filmed = withContext(Dispatchers.IO) { films.list().groupBy { it.trip } }
+        archived = withContext(Dispatchers.IO) { store.archived() }
         trips = withContext(Dispatchers.IO) { store.list() }
+    }
+    DisposableEffect(opened) { // Its readings must not be cleared away under the page.
+        Archive.open = opened
+        onDispose { Archive.open = null }
     }
     LaunchedEffect(changes, here) {
         if (!here || settings.sendTo != SendTo.CLOUD) return@LaunchedEffect
@@ -80,7 +89,7 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
         }
     }
     fromCloud?.let { (there, trip) ->
-        ReportScreen(titleOf(there), trip, here, cloudName = there.name) { fromCloud = null }
+        ReportScreen(if (trip.cloud == null) titleOf(there) else titleOf(trip), trip, here, cloudName = there.name) { fromCloud = null }
         return
     }
     if (opened != null) {
@@ -109,6 +118,18 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
         }
     }
 
+    fun fetch(one: CloudTrip, get: (Cloud) -> Trip) {
+        message = "Fetching the trip."
+        scope.launch {
+            try {
+                fromCloud = one to withContext(Dispatchers.IO) { get(cloudOf(context) ?: throw IOException("the key can no longer be read")) }
+                message = ""
+            } catch (e: IOException) {
+                message = "The trip could not be fetched: ${e.message ?: "no connection"}."
+            }
+        }
+    }
+
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder != null) message = keepFolder(context, folder)
     }
@@ -125,26 +146,27 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
             if (said != null) item(key = "analysis") {
                 AnalysisOfNewest(said, { name -> trips.orEmpty().find { it.cloud?.name == name }?.let(::titleOf) }) { name -> trips.orEmpty().find { it.cloud?.name == name }?.let { opened = it.id } }
             }
-            items(trips.orEmpty(), key = { it.id }) { trip ->
+            // Hidden are only those that are safe elsewhere. Past the newest ten, most of them are no longer on the phone at all.
+            val older = if (settings.archive) Archive.older(trips.orEmpty()).mapTo(HashSet()) { it.id } else emptySet()
+            val card: @Composable (Trip) -> Unit = { trip ->
                 TripCard(trip, trip.id in filmed, sentOf(trip, isThere(trip, inCloud), settings.sending), { opened = trip.id }, {
                     if (trip.id in filmed) toShare = trip else message = shareFiles(context, trip.files)
                 }, { copy(listOf(trip)) }, { toDelete = trip })
             }
-            val here = trips.orEmpty().mapNotNullTo(HashSet()) { it.cloud?.name }
+            items(trips.orEmpty().filter { it.id !in older }, key = { it.id }) { card(it) }
+            val here = trips.orEmpty().mapNotNullTo(HashSet()) { it.cloud?.name } + archived.mapNotNull { it.cloud?.name }
             val only = inCloud.orEmpty().filter { it.name !in here }
             if (only.isNotEmpty()) item { Section("Only in the cloud") }
             items(only, key = { it.name }) { one ->
-                CloudCard(one, {
-                    message = "Fetching the trip."
-                    scope.launch {
-                        try {
-                            fromCloud = one to withContext(Dispatchers.IO) { fetchCloudTrip(cloudOf(context) ?: throw IOException("the key can no longer be read"), one, File(context.cacheDir, "cloud")) }
-                            message = ""
-                        } catch (e: IOException) {
-                            message = "The trip could not be fetched: ${e.message ?: "no connection"}."
-                        }
-                    }
-                }) { outOfCloud = one }
+                CloudCard(one, { fetch(one) { fetchCloudTrip(it, one, File(context.cacheDir, "cloud")) } }) { outOfCloud = one }
+            }
+            val old = (trips.orEmpty().filter { it.id in older } + archived).sortedByDescending { it.order }
+            if (old.isNotEmpty()) {
+                item(key = "archive") { ArchiveLine(old.size, showOld) { showOld = !showOld } }
+                if (showOld) items(old, key = { it.id }) { trip ->
+                    if (!trip.archived) card(trip)
+                    else ArchivedCard(trip, trip.id in filmed, inCloud?.none { it.name == trip.cloud?.name } != true, { fetch(CloudTrip(trip.cloud?.name.orEmpty(), 0)) { Archive.fetch(it, trip, File(context.cacheDir, "cloud")) } }) { oldOutOfCloud = trip }
+                }
             }
         }
     }
@@ -164,6 +186,33 @@ fun TripsScreen(live: Runner.Live, here: Boolean = true) {
             }
             changes++
         }
+    }
+    oldOutOfCloud?.let { trip ->
+        AlertDialog(
+            onDismissRequest = { oldOutOfCloud = null },
+            title = { Text("Delete this archived drive?") },
+            text = { Text("${titleOf(trip)}\n\nThe copy in the cloud is the last one. It is deleted for good" + (if (trip.id in filmed) ", with its video on this phone." else ".") + " This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    oldOutOfCloud = null
+                    message = "Deleting."
+                    scope.launch {
+                        message = try {
+                            withContext(Dispatchers.IO) {
+                                trip.cloud?.name?.let { (cloudOf(context) ?: throw IOException("the key can no longer be read")).delete(it) }
+                                store.delete(trip)
+                                films.deleteOf(trip.id)
+                            }
+                            "Deleted."
+                        } catch (e: IOException) {
+                            "It is still in the cloud: ${e.message ?: "no connection"}."
+                        }
+                        changes++
+                    }
+                }) { Text("Delete", color = Ink.over) }
+            },
+            dismissButton = { TextButton(onClick = { oldOutOfCloud = null }) { Text("Keep") } },
+        )
     }
     outOfCloud?.let { one ->
         AlertDialog(
@@ -273,6 +322,25 @@ internal fun CloudCard(trip: CloudTrip, open: () -> Unit, delete: () -> Unit) = 
     Heading(Signs.CLOUD, titleOf(trip), listOfNotNull(trip.car.name.takeIf { trip.car !== Cars.EDGE }, "${maxOf(1, trip.bytes / 1000)} kB").joinToString(", "), Ink.good)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Quiet("Open", onClick = open)
+        Quiet("Delete", Ink.over, onClick = delete)
+    }
+}
+
+/** One line for all the older drives. A tap opens and closes the list. */
+@Composable
+internal fun ArchiveLine(count: Int, open: Boolean, tap: () -> Unit) = Card {
+    Heading(Signs.CLOUD_DONE, "$count older ${if (count == 1) "drive" else "drives"} archived", if (open) "The newest ${Archive.STAYS} stand above" else "Safe in the cloud", Ink.good) { Quiet(if (open) "Hide" else "Show", onClick = tap) }
+}
+
+/** Its readings are only in the cloud. [there]: false when the cloud no longer lists it. */
+@Composable
+internal fun ArchivedCard(trip: Trip, filmed: Boolean, there: Boolean, open: () -> Unit, delete: () -> Unit) = Card {
+    Heading(
+        Signs.CLOUD, titleOf(trip), (listOf(showTime(trip.seconds)) + listOfNotNull(trip.car.name.takeIf { trip.car !== Cars.EDGE }, "with video".takeIf { filmed }, if (there) "opens from the cloud" else "no longer in the cloud")).joinToString(", "),
+        if (there) Ink.good else Ink.dim,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Quiet("Open", enabled = there, onClick = open)
         Quiet("Delete", Ink.over, onClick = delete)
     }
 }

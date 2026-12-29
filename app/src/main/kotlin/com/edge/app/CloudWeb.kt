@@ -72,8 +72,9 @@ internal fun fetchCloudTrip(cloud: Cloud, wanted: CloudTrip, folder: File): Trip
     return TripStore(folder).list().firstOrNull() ?: throw IOException("The trip cannot be read")
 }
 
-/** Everything in the folder. What is still on the phone stays there and is not sent again. */
-internal fun emptyCloud(cloud: Cloud, store: TripStore): Int {
+/** Everything in the folder. What is on the phone stays there and is not sent again. Archived drives come back to the phone first, by way of [spare]. */
+internal fun emptyCloud(cloud: Cloud, store: TripStore, spare: File): Int {
+    Archive.bringBack(store, cloud, spare)
     val there = cloud.list()
     for (one in there) {
         cloud.delete(one.name)

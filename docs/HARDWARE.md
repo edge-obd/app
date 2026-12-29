@@ -47,7 +47,7 @@ The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the 
 | Adapter | **Vgate vLinker FD** | on real drives of a 2017 Ford Edge since 2026-12-27 |
 | Phone | Android 8 or newer. Samsung Galaxy A12 | on the same drives |
 
-**It works.** The connection held. On the first drives some slower gauges were blank for a while, such as the transmission temperature. Version 0.11.0 is meant to cure that. No drive has confirmed it yet.
+**It works.** The connection held. On the first drives some slower gauges stood blank most of the time. Since 0.11.1 they do not: measured on 2026-12-28, about one round every 0.7 seconds, as over the cable.
 
 Pair the adapter in the phone's settings first, then choose it in the app under Settings, *Adapter*. If the phone shows two names, take the one with *Android*, not the one with *iOS*. The name must contain OBD, LINKER, ELM, VEEPEAK, VGATE or VLINK, or the app does not list it. A USB cable that is plugged in goes first.
 

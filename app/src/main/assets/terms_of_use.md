@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 1, 24 December 2026. For the app Edgetastic, Edgetastic Server, the EDGE-OBD cloud and everything else published as EDGE-OBD ("EDGE-OBD").
+Version 2, 28 December 2026. For the app Edgetastic, Edgetastic Server, the EDGE-OBD cloud and everything else published as EDGE-OBD ("EDGE-OBD").
 
 EDGE-OBD is owned and published by **Revapple Labs** ("we"). By installing or using it you agree to these terms. If you do not agree, do not use it.
 
@@ -33,7 +33,7 @@ EDGE-OBD is owned and published by **Revapple Labs** ("we"). By installing or us
 
 ## 5. The cloud
 
-It is voluntary and has [terms of its own](TERMS.md). We may limit, change or end it at any time. It is not a backup: keep your own copy of what matters to you. Do not attack it, overload it, send it anything but trips of the app, or try to open the folder of somebody else. What protects your car and your data, and what stays your job: [security](SECURITY.md).
+It is voluntary and has [terms of its own](TERMS.md). We may limit, change or end it at any time. **If you share, the app clears drives older than the newest 10 from your phone once the cloud holds them.** You can turn that off in Settings, *Archive older drives*. The cloud is not a backup: keep your own copy of what matters to you. Do not attack it, overload it, send it anything but trips of the app, or try to open the folder of somebody else. What protects your car and your data, and what stays your job: [security](SECURITY.md).
 
 ## 6. Who owns what
 

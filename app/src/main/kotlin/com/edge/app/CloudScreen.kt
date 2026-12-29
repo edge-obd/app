@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -179,16 +180,26 @@ internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty
         OutlinedTextField(typed, { typed = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Key from my other phone") },
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
         Main("Save", enabled = cloudSecretLooksRight(typed), onClick = {
-            say(try {
-                keys.save(typed)
-                haveKey = true
-                entering = false
-                typed = ""
-                shown = null
-                "Saved. The trips in that folder are on the Trips page."
-            } catch (e: Exception) {
-                "The phone could not store the key safely, so it was not saved."
-            })
+            val wanted = typed
+            scope.launch {
+                say(try {
+                    // Archived drives are only in the folder of the key until now.
+                    withContext(Dispatchers.IO) {
+                        val store = TripStore(TripStore.realFolder(context))
+                        if (store.archived().isNotEmpty()) Archive.bringBack(store, cloudOf(context) ?: throw IOException("the old key can no longer be read"), File(context.cacheDir, "back"))
+                    }
+                    keys.save(wanted)
+                    haveKey = true
+                    entering = false
+                    typed = ""
+                    shown = null
+                    "Saved. The trips in that folder are on the Trips page."
+                } catch (e: IOException) {
+                    "Not changed. Your archived drives could not be fetched first: ${e.message ?: "no connection"}."
+                } catch (e: Exception) {
+                    "The phone could not store the key safely, so it was not saved."
+                })
+            }
         })
     }
 
@@ -202,7 +213,10 @@ internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty
     if (emptying) AlertDialog(
         onDismissRequest = { emptying = false },
         title = { Text("Delete all your trips from the cloud?") },
-        text = { Text("Your folder is emptied and sending is turned off. Trips on this phone stay. This cannot be undone.") },
+        text = {
+            val only = remember { TripStore(TripStore.realFolder(context)).archived().size }
+            Text("Your folder is emptied and sending is turned off. Trips on this phone stay." + (if (only == 0) "" else " $only archived ${if (only == 1) "one comes" else "ones come"} back to this phone first.") + " This cannot be undone.")
+        },
         confirmButton = {
             TextButton(onClick = {
                 emptying = false
@@ -210,7 +224,7 @@ internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty
                 say("Deleting.")
                 scope.launch {
                     say(try {
-                        val count = withContext(Dispatchers.IO) { emptyCloud(cloudOf(context) ?: throw IOException("the key can no longer be read"), TripStore(TripStore.realFolder(context))) }
+                        val count = withContext(Dispatchers.IO) { emptyCloud(cloudOf(context) ?: throw IOException("the key can no longer be read"), TripStore(TripStore.realFolder(context)), File(context.cacheDir, "back")) }
                         "Deleted $count from the cloud. Sending is off."
                     } catch (e: IOException) {
                         "Not all could be deleted: ${e.message ?: "no connection"}. Sending is off."
@@ -280,7 +294,7 @@ internal fun AiCard(open: () -> Unit) = Card {
 }
 
 /** The version of docs/TERMS_OF_USE.md. A new one is shown again. */
-const val USE_TERMS = "1"
+const val USE_TERMS = "2"
 
 /**
  * Before anything else, and again when the terms are new. [offer]: sharing with EDGE-OBD can be chosen here, and starts out as [first].
@@ -311,6 +325,7 @@ internal fun UseText(offer: Boolean, share: Boolean, open: Boolean, change: (Boo
         Quiet("How we use your data") { data = true }
     }
     if (!share) Text("Everything stays on this phone unless you send it.")
+    else Text("The newest ${Archive.STAYS} drives stay on this phone. Older ones are cleared here once they are safe in the cloud, and open from there. Settings, Archive older drives, turns that off.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Quiet("Terms of use") { paper = Paper.USE }
         Quiet("Privacy") { paper = Paper.PRIVACY }

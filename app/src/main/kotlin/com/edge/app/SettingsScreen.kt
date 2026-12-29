@@ -67,6 +67,7 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
     var fordReads by remember { mutableStateOf(settings.fordReads) }
     var light by remember { mutableStateOf(settings.light) }
     var auto by remember { mutableStateOf(settings.autoRecord) }
+    var archive by remember { mutableStateOf(settings.archive) }
 
     Page {
         Brand()
@@ -90,6 +91,11 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
             Choice("Ask the car less", "Only what the gauges, Health and the analysis need. Counts from the next start.", light) {
                 light = it
                 settings.light = it
+            }
+            Choice("Archive older drives", "Trips shows the newest ${Archive.STAYS}. Older ones that are safe in the EDGE-OBD cloud are cleared from this phone and open from there. Videos stay. Nothing is cleared while sharing is off.", archive) {
+                archive = it
+                settings.archive = it
+                if (it) UploadJob.schedule(context, now = true)
             }
         }
         DashcamSettings(settings, actions)

@@ -95,6 +95,11 @@ class UploadJob : JobService() {
         try {
             if (!sender.sendAll { stop.get() || !settings.sending || settings.sendTo != SendTo.CLOUD }) return stop.get()
             look(network, LOOKS)
+            if (settings.clearing) try {
+                Archive.clear(store, Health(store, File(cacheDir, "health")), cloudOf(this, network::openConnection) ?: return false) { stop.get() || !settings.clearing }
+            } catch (e: IOException) {
+                Log.w("EdgeArchive", "Older drives stay for now", e)
+            }
             settings.lastUpload = if (sender.sent == 0) "Nothing left to send." else "Sent ${sender.sent} ${if (sender.sent == 1) "trip" else "trips"}."
             return false
         } catch (e: CloudClosed) {

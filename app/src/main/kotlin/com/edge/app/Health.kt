@@ -192,21 +192,37 @@ class Health(private val store: TripStore, private val cache: File) {
         cache.mkdirs()
         val all = store.list()
         // What is kept about a deleted trip goes too.
-        val names = all.map { it.id + KEPT }.toSet()
+        val names = all.map { it.id + KEPT }.toSet() // An archived one is remembered beside its details and not in here.
         cache.listFiles().orEmpty().filter { it.name !in names }.forEach { it.delete() }
-        val trips = all.filter { it.car === car }
+        val trips = (all + store.archived()).filter { it.car === car }.sortedByDescending { it.order }
         return trips.mapIndexedNotNull { i, trip -> summary(trip).also { progress(i + 1, trips.size) } }
     }
 
-    private fun summary(trip: Trip): TripSummary? {
+    /** Writes down what is needed of [trip] for good, before its readings are cleared. False when that did not work. */
+    fun remember(trip: Trip): Boolean = try {
+        cache.mkdirs()
         val kept = File(cache, trip.id + KEPT)
+        if (summary(trip) == null) false else {
+            val text = kept.readText()
+            store.memory(trip.id).writeText(text)
+            JSONObject(store.memory(trip.id).readText()).getJSONObject("values")
+            true
+        }
+    } catch (ignored: IOException) {
+        false
+    } catch (ignored: JSONException) {
+        false
+    }
+
+    private fun summary(trip: Trip): TripSummary? {
+        val kept = if (trip.archived) store.memory(trip.id) else File(cache, trip.id + KEPT)
         val told = try {
             JSONObject(kept.readText())
         } catch (ignored: IOException) {
             null
         } catch (ignored: JSONException) {
             null
-        } ?: try {
+        } ?: if (trip.archived) return null else try {
             val report = reportOf(trip.csv)
             JSONObject().put("km", report.km).put("seconds", report.seconds).put("odometer", report.odometerKm ?: JSONObject.NULL)
                 .put("values", JSONObject(report.values.mapKeys { it.key.name })).put("notes", report.notes?.let(::keptNotes)).also { kept.writeText(it.toString()) }

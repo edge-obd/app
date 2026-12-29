@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.sin
 
 /** What stands on a small dial, or as words in a box where there is no room for one. */
@@ -56,6 +57,10 @@ internal class Extra(
     val split: Pair<String, String>? = null,
     /** Before the name, when something is wrong. */
     val sign: ImageVector? = null,
+    /** How far its ring reaches in, as a part of its radius. */
+    val deep: Float = DEEP,
+    /** On a small dial its bars say it alone: nothing to count needs no 0, the owner's wish of 2026-12-28. */
+    val quiet: Boolean = false,
 )
 
 /** One part of a ring: how far it reaches in from the rim, 0 for a mere dot. */
@@ -82,14 +87,27 @@ internal fun subdued(colour: Color, light: Float = .7f): Color {
 private val LETTERS = subdued(Ink.dim, .85f)
 
 /** How far the ring reaches into the dial, as a part of its radius. */
-private const val DEEP = .19f
+internal const val DEEP = .19f
 
-/** The harder engine and transmission work, the longer the bar. Nothing to do is a dot. Blue while something is cold, white when all of it is warm. */
+/** The ring of the load, so that a small difference is seen. */
+internal const val DEEPER = .28f
+
+/** The load that is little and the one that is all there is. Only gray: a full load is no warning, the owner's word of 2026-12-28. */
+private val LITTLE = Color(0xFF7D8790)
+private val MUCH = Color(0xFFF0F3F5)
+
+/**
+ * How long the bar for a load is, from 0 to 1. Low loads are drawn larger: from 4 to 5 it grows by about a pixel and a half on the owner's phone, which
+ * was a quarter of one. The number beside it stays a plain percentage.
+ */
+internal fun loadBar(load: Double): Float = (.08 + .92 * ln(1 + load.coerceIn(0.0, 100.0) / 4) / ln(26.0)).toFloat()
+
+/** The harder the car works, the longer and the brighter the bar. Nothing to do is a dot. Blue while something is cold, gray when all of it is warm. */
 internal fun loadRing(past: List<RingPart?>): List<Tick?> = past.map { one ->
     val load = one?.load ?: return@map null
-    val still = load < 3
-    val colour = lerp(COLD, WARM, (one.warmth ?: 0.0).toFloat().coerceIn(0f, 1f))
-    Tick(if (still) 0f else (.22 + .78 * load / 100).toFloat().coerceAtMost(1f), if (still) colour.copy(alpha = .55f) else colour)
+    val long = loadBar(load)
+    val colour = lerp(lerp(COLD, Color.Black, .45f * (1 - long)), lerp(LITTLE, MUCH, long), (one.warmth ?: 0.0).toFloat().coerceIn(0f, 1f))
+    if (load < 1) Tick(0f, colour.copy(alpha = .75f)) else Tick(long, colour)
 }
 
 /** Nothing missed is a mere dot, like the trip while the car stands: the owner's wish of 2026-12-27. Where the engine missed it is a line, the longer the more, full at 10. */
@@ -97,18 +115,20 @@ internal fun missRing(past: List<RingPart?>): List<Tick?> = past.map { one ->
     if (one == null) null else if (one.misses <= 0) Tick(0f, Ink.grey) else Tick((.6f + .04f * one.misses).coerceAtMost(1f), Ink.watch)
 }
 
-private const val NORMAL = .5f // Of a cylinder's bar.
+/** The highest bar of a cylinder within the normal range, and how many misfires fill it at least. */
+private const val NORMAL = .7f
+private const val MANY = 20
 
 /**
- * How high the bar of a cylinder is. 0 where nothing was missed, and that is said with a 0: the owner's wish of 2026-12-28. Within the normal range half, and up to .7 for the one that missed most, so that it still shows which
- * one it is. Yellow and red stand clearly above that. Null: the car told nothing about it, and the bar stays empty.
+ * How high the bar of a cylinder is: the more misfires, the more lines. 1, 3 and 10 are told apart, and the first ones count most. The owner's wish of 2026-12-28.
+ * Empty where nothing was missed. Yellow and red stand clearly above the normal ones. Null: the car told nothing about it.
  */
 internal fun missBar(count: Int?, most: Int, level: Level): Float? = when {
     count == null -> null
     count <= 0 -> 0f
     level == Level.OVER -> 1f
     level == Level.WATCH -> .85f
-    else -> NORMAL + .2f * count / maxOf(10, most)
+    else -> NORMAL * ln(1f + count) / ln(1f + maxOf(MANY, most))
 }
 
 /** From 11 to 15 V. */
@@ -144,7 +164,7 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
             drawArc(Brush.radialGradient(listOf(Color.Transparent, Color.White.copy(alpha = .038f)), middle, radius), start, turn * 180f, true, corner, whole)
             drawArc(TRACK, start, turn * 180f, false, corner, whole, style = Stroke(rim))
             if (one.ring.isEmpty()) return@drawBehind
-            val deep = radius * DEEP
+            val deep = radius * one.deep
             val out = radius - rim * 1.6f
             val wide = (Math.PI * out / Past.PARTS * .68).toFloat()
             // Ten minutes and twenty minutes.
@@ -170,21 +190,21 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
         if (flat) return@BoxWithConstraints Hill(one, minOf(maxHeight, maxWidth / 2) - 4.dp, hangs = !low)
         val radius = minOf(maxWidth, maxHeight / 2) - 4.dp
         // Everything stands right at the edge of the screen, which is the middle of this dial: the owner's wish of 2026-12-27.
-        val inside = radius * (1 - DEEP) - AT_EDGE - 5.dp
+        val inside = radius * (1 - one.deep) - AT_EDGE - 5.dp
         val side = if (right) Alignment.End else Alignment.Start
         val title = if (one.colour == Ink.text || one.colour == OLD) LETTERS else one.colour
         Column(Modifier.padding(start = if (right) 0.dp else AT_EDGE, end = if (right) AT_EDGE else 0.dp).width(inside), horizontalAlignment = side) {
             if (one.unit != null) {
-                Digits(one.unit.first, one.unit.second, inside * .92f, subdued(one.colour))
+                Digits(one.unit.first, one.unit.second, inside * .88f, 26f, subdued(one.colour))
                 Fit(one.name, inside * .92f, 12.5f, title)
             } else {
                 if (one.split != null) {
                     Fit(one.split.first, inside * .84f, 32f, subdued(one.colour), FontWeight.Bold)
                     Fit(one.split.second, inside * .84f, 17f, subdued(one.colour), FontWeight.Bold)
-                } else Fit(one.value, inside * (if (one.bars.isEmpty() && !one.cell) .96f else .92f), 24f, subdued(one.colour), FontWeight.Bold)
+                } else if (!one.quiet) Fit(one.value, inside * (if (one.bars.isEmpty() && !one.cell) .96f else .92f), 24f, subdued(one.colour), FontWeight.Bold)
                 Named(one, inside * .98f, title)
                 if (one.bars.isNotEmpty()) Cylinders(one, Modifier.padding(top = 5.dp).size(inside * .82f, radius * .46f))
-                if (one.cell) Cell(one.charge, Modifier.padding(top = 7.dp).size(inside * .82f, radius * .27f))
+                if (one.cell) Cell(one.charge, Modifier.padding(top = 7.dp).size(inside * .76f, radius * .22f))
             }
         }
     }
@@ -193,7 +213,7 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
 /** The same words in a dial that the lower edge cuts: there is more room to the sides and less above, so the picture stands beside the number. */
 @Composable
 private fun Hill(one: Extra, radius: Dp, hangs: Boolean) {
-    val inside = radius * (1 - DEEP) - 4.dp
+    val inside = radius * (1 - one.deep) - 4.dp
     val picture = one.bars.isNotEmpty() || one.cell
     val room = if (picture) inside * .74f else inside * 1.5f
     val title = if (one.colour == Ink.text || one.colour == OLD) LETTERS else one.colour
@@ -201,15 +221,15 @@ private fun Hill(one: Extra, radius: Dp, hangs: Boolean) {
     Column(Modifier.padding(bottom = if (hangs) 0.dp else AT_EDGE, top = if (hangs) 2.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (hangs) Alignment.Top else if (below) Alignment.CenterVertically else Alignment.Bottom) {
             Column(if (picture) Modifier.width(room) else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-                if (one.unit != null) Digits(one.unit.first, one.unit.second, inside * .80f, subdued(one.colour))
+                if (one.unit != null) Digits(one.unit.first, one.unit.second, inside * .88f, 22f, subdued(one.colour))
                 else if (one.split != null) Row {
                     Fit(one.split.first, room * .5f, 27f, subdued(one.colour), FontWeight.Bold, Modifier.alignByBaseline())
                     Fit(one.split.second, room * .5f, 15f, subdued(one.colour), FontWeight.Bold, Modifier.alignByBaseline())
-                } else Fit(one.value, room, 27f, subdued(one.colour), FontWeight.Bold)
+                } else if (!one.quiet) Fit(one.value, room, 27f, subdued(one.colour), FontWeight.Bold)
                 if (!below) Named(one, room, title)
             }
             if (one.bars.isNotEmpty()) Cylinders(one, Modifier.size(inside * .72f, inside * .62f))
-            if (one.cell) Cell(one.charge, Modifier.padding(bottom = if (below) 0.dp else 10.dp).size(inside * .66f, inside * .33f))
+            if (one.cell) Cell(one.charge, Modifier.padding(bottom = if (below) 0.dp else 10.dp).size(inside * .64f, inside * .28f))
         }
         if (below) Named(one, inside * 1.5f, title)
     }
@@ -220,9 +240,9 @@ private val AT_EDGE = 5.dp
 
 /** A number and a small sign for what it counts. */
 @Composable
-private fun Digits(digits: String, unit: String, room: Dp, colour: Color) = Row(verticalAlignment = Alignment.Bottom) {
-    Fit(digits, room - 15.dp, 32f, colour, FontWeight.Bold)
-    Text(unit, Modifier.padding(start = 1.dp, bottom = 5.dp).width(14.dp), color = LETTERS, fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+private fun Digits(digits: String, unit: String, room: Dp, most: Float, colour: Color) = Row(verticalAlignment = Alignment.Bottom) {
+    Fit(digits, room - 15.dp, most, colour, FontWeight.Bold)
+    Text(unit, Modifier.padding(start = 1.dp, bottom = 3.dp).width(14.dp), color = LETTERS, fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
 }
 
 /** The name, after its sign if there is one. */
@@ -251,11 +271,10 @@ internal fun fitting(text: String, room: Dp, most: Float, weight: FontWeight): T
     }
 }
 
-/** One bar of short lines for each cylinder with its number below: grey as long as it is in the normal range, yellow near the car's own limit, red past it. */
+/** One bar of short lines for each cylinder with its number below, empty as long as it missed nothing: grey as long as it is in the normal range, yellow near the car's own limit, red past it. */
 @Composable
 private fun Cylinders(one: Extra, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
-    val none = remember(measurer) { measurer.measure("0", TextStyle(color = LETTERS, fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
     val count = one.bars.size
     fun lit(i: Int) = one.levels.getOrElse(i) { Level.NONE }.takeIf { it != Level.NONE }?.let(::colourOf)
     val numbers = remember(count, one.levels) {
@@ -277,7 +296,6 @@ private fun Cylinders(one: Extra, modifier: Modifier) {
                 val lines = (tall / (line * 1.8f)).toInt().coerceAtLeast(1)
                 for (n in 0 until lines) drawRect(lerp(colour.copy(alpha = .7f), lerp(colour, Color.White, .2f), n / lines.toFloat()), Offset(left, high - line - n * line * 1.8f), Size(wide, line))
             }
-            if (filled == 0f) drawText(none, topLeft = Offset(step * (i + .5f) - none.size.width / 2f, (high - none.size.height) / 2))
             val number = numbers[i]
             drawText(number, topLeft = Offset(step * (i + .5f) - number.size.width / 2f, size.height - number.size.height))
         }
@@ -300,5 +318,6 @@ private fun Cell(charge: Int?, modifier: Modifier) = BoxWithConstraints(modifier
             drawRoundRect(Brush.verticalGradient(listOf(subdued(Color(0xFF2B95C9)), subdued(Color(0xFF14577C)))), Offset(gap, gap), Size(full.width * (charge / 100f).coerceIn(.06f, 1f), full.height), CornerRadius(3.dp.toPx()))
         }
     }
-    Fit(charge?.let { "$it %" } ?: DASH, maxWidth * .72f, 13f, subdued(Ink.text), FontWeight.Bold)
+    // In the middle of its body, without the cap.
+    Fit(charge?.let { "$it %" } ?: DASH, maxWidth - 9.dp, 13f, subdued(Ink.text), FontWeight.Bold, Modifier.padding(end = 4.5.dp))
 }

@@ -63,7 +63,7 @@ The law in some countries calls this "pseudonymous", not "anonymous", and treats
 
 ## If we stop taking trips
 
-We can stop taking trips at any time, for a while or for good. Then nothing new goes into the cloud. Your trips stay on your phone and the app goes on working. While the cloud is closed to new trips, you can still read and delete what you sent.
+We can stop taking trips at any time, for a while or for good. Then nothing new goes into the cloud, and trips that are not sent stay on your phone. The app goes on working. While the cloud is closed to new trips, you can still read and delete what you sent.
 
 If it opens again and sharing is still on, the app sends the waiting trips by itself. If you do not want that, turn sharing off in Settings. You can do that at any time, also while the cloud is closed.
 

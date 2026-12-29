@@ -35,6 +35,21 @@ class SystemLoadTest {
         assertTrue(cold(-60.0, true) >= 11)
     }
 
+    /** The weights are ASSUMED. The currents are MEASURED ones: 14 to 77 A. */
+    @Test fun `alternator and turbo count too, the more the less the engine does`() {
+        fun all(manifold: Double, amps: Double?, turbo: Double?) = systemLoad(1800.0, manifold, 36.0, 0.0, true, amps = amps, turbo = turbo)!!
+        val idle = all(47.0, null, null)
+        assertEquals("warm idle with 35 A", 14.7, all(47.0, 35.0, 0.0), .2)
+        assertTrue("lights, heater and fans at idle are seen", all(47.0, 70.0, 0.0) - all(47.0, 25.0, 0.0) > 6)
+        assertTrue("boost adds", all(150.0, 40.0, 50.0) > all(150.0, 40.0, 0.0) + 1)
+        assertEquals("what is not told is left out", idle, edge(1800.0, 47.0), .001)
+        assertEquals("below the outside air is no boost", all(47.0, 35.0, 0.0), all(47.0, 35.0, -40.0), .001)
+        assertEquals("never past all of it", 100.0, all(228.0, 77.0, 128.0), .001)
+        var last = -1.0
+        for (kpa in 30..228 step 6) all(kpa.toDouble(), 40.0, (kpa - 100.0).coerceAtLeast(0.0)).let { assertTrue("$kpa", it >= last && it <= 100); last = it }
+        assertEquals("engine off, battery feeding", 0.0, systemLoad(0.0, 100.0, 0.0, 0.0, true, amps = 20.0, turbo = 0.0)!!, 0.0)
+    }
+
     @Test fun `other cars, a missing reading, an engine that stands`() {
         assertEquals(36.0, systemLoad(750.0, 47.0, 36.0, null, false)!!, 0.0)
         assertEquals("the Edge without its pressure", 36.0, systemLoad(750.0, null, 36.0, null, true)!!, 0.0)

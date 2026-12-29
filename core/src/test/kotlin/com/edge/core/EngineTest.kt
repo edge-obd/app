@@ -135,6 +135,45 @@ class EngineTest {
         assertOnlyAllowed(car)
     }
 
+    /** As on 2026-12-28: key off, silence, and some seconds later the car answers again with its engine off. */
+    @Test fun `a parked car that answers again is no new trip until its engine runs`() {
+        val car = Car(pace)
+        val b = bench(car, settings = EngineSettings(minFreeBytes = 0, engineOffMinutes = 2.0))
+        pace.after(20.0) { car.volts = "12.5V"; car.rpm = 0; car.awake = false }
+        pace.after(31.0) { car.awake = true }
+        var asked = 0
+        pace.after(80.0) { asked = car.carRequests().size }
+        pace.after(300.0) {
+            assertEquals("one trip", 1, b.files(".csv").size)
+            assertEquals("nothing begun", 0, b.files(".partial").size)
+            assertTrue("it is not polled: ${car.carRequests().size - asked}", car.carRequests().size - asked < 10)
+            car.volts = "14.2V"
+            car.rpm = 900
+        }
+        b.run(330.0)
+        assertEquals(listOf("car went to sleep", "logger stopped"), b.files(".csv").map { b.info(it)["ended"] })
+        assertTrue("the next drive is there within seconds", (b.info(b.files(".csv")[1])["rows"] as Number).toInt() > 15)
+        assertOnlyAllowed(car)
+    }
+
+    /** Started again right after the look that found the engine off: the high voltage alone must bring it back. */
+    @Test fun `an engine started right after parking is not missed`() {
+        val car = Car(pace)
+        val b = bench(car, settings = EngineSettings(minFreeBytes = 0, engineOffMinutes = 2.0))
+        pace.after(20.0) { car.rpm = 0; car.awake = false }
+        var asked = 0
+        pace.after(31.0) { car.awake = true; asked = car.carRequests().size }
+        pace.after(40.0) {
+            assertTrue("it was looked at", car.carRequests().size > asked)
+            assertEquals("and no trip begun", 1, b.files(".csv").size + b.files(".partial").size)
+            car.rpm = 900
+        }
+        b.run(100.0)
+        assertEquals(2, b.files(".csv").size)
+        val seconds = (b.info(b.files(".csv")[1])["seconds"] as Number).toDouble()
+        assertTrue("$seconds s of the second drive", seconds > 30)
+    }
+
     @Test fun `readings that stop arriving disappear from the row and the screen`() {
         val car = Car(pace)
         val b = bench(car)

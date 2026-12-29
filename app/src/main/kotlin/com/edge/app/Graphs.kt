@@ -20,7 +20,9 @@ private val COOLANT = Trace("Coolant") { _, d -> d.coolant.value }
 private val TRANSMISSION = Trace("Transmission") { _, d -> d.trans.value }
 private val INTAKE = Trace("Intake air") { _, d -> d.intake }
 private val TRIM = Graph("Fuel trim", "%", 1, 10.0, Trace("Short-term") { _, d -> d.trimShort }, Trace("Long-term") { _, d -> d.trimLong })
-private val THROTTLE = Graph("Throttle and load", "%", 0, 40.0, Trace("Throttle") { s, _ -> s.reading("TP (%)").value ?: s.reading("TP_REL (%)").value }, Trace("Engine load") { _, d -> d.load })
+private val THROTTLE = Graph("Throttle and load", "%", 0, 40.0, Trace("Throttle") { s, _ -> s.reading("TP (%)").value ?: s.reading("TP_REL (%)").value }, Trace("Total load") { _, d -> d.load })
+/** Engine, transmission, turbo and alternator together: [systemLoad]. */
+private val LOAD = Graph("Total load", "%", 0, 20.0, Trace("All systems") { _, d -> d.load })
 private val ENGINE = Graph("Engine speed", "rpm", 0, 1000.0, Trace("Engine") { _, d -> d.rpm })
 private val SPEED = Graph("Road speed", "km/h", 0, 20.0, Trace("Speed") { _, d -> d.speed })
 private val SPARK = Graph("Spark timing", "°", 0, 20.0, Trace("Before top center") { _, d -> d.spark })
@@ -34,7 +36,7 @@ object Graphs {
         Graph("Temperatures", "°C", 0, 20.0, COOLANT, TRANSMISSION),
         Graph("Boost", "PSI", 1, 6.0, Trace("Boost") { _, d -> psi(d.boost) }, Trace("Target") { _, d -> psi(d.boostTarget) }),
         Graph("Fuel rail", K_PSI, 2, .6, Trace("Pressure") { _, d -> kpsi(d.rail.value) }, Trace("Target") { _, d -> kpsi(d.railTarget.value) }),
-        TRIM, ENGINE, SPEED,
+        TRIM, LOAD, ENGINE, SPEED,
     )
 
     /** For the shift that goes wrong: the gap between the first two lines is the converter's slip. */

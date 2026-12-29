@@ -6,7 +6,7 @@ Version 3, 27 December 2026. Edgetastic and EDGE-OBD are published by **Revapple
 
 ## What is kept on your phone
 
-- your trips: what the car reported, trouble codes, date and time
+- your trips: what the car reported, trouble codes, date and time. If you share, the readings of drives older than the newest 10 are cleared here once your folder in the cloud holds them, and are fetched from there when you open one. Settings, *Archive older drives*, turns that off
 - dashcam videos, if you turn the dashcam on. They have no sound. The oldest go when the room you allow for them is full
 - your settings. Keys are kept encrypted
 

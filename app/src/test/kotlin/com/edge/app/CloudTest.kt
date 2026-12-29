@@ -179,7 +179,7 @@ class CloudTest {
         assertTrue(waiting.single().name in cloud.list().map { it.name })
         assertEquals(listOf(InCloud.SENT, InCloud.OUT, InCloud.SENT), store.list().map { it.cloud?.state })
         assertFalse("stopped", CloudSender(store, cloud, "x").also { File(folder, "Edge_USB_20260102T030404Z_0123abc4.csv").writeText("Time (s),RPM\n1,800\n") }.sendAll { true })
-        assertEquals(2, emptyCloud(cloud, store))
+        assertEquals(2, emptyCloud(cloud, store, File(folder, "spare")))
         assertTrue(cloud.list().isEmpty())
         assertTrue("deleted ones are not sent again", store.list().none { it.cloud?.state == InCloud.SENT })
     }

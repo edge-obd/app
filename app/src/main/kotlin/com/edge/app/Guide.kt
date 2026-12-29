@@ -43,9 +43,9 @@ internal class PageGuide(
 internal val GUIDE = listOf(
     PageGuide(Signs.GAUGE, "Drive", "The gauges, for a short look", R.drawable.guide_drive, listOf(
         Mark(.06f, .03f, "Coolant on the needle. Oil outside and transmission inside as bars. Blue is cold, green is good, red is too hot."),
-        Mark(.38f, .37f, "Slip of the transmission. Middle of the green is good. Bar inside: its fill is the actual boost. White line: requested. Blue line: the most on this drive."),
+        Mark(.38f, .37f, "Boost: the needle is what the engine has, the white line what it requests, the small pointer at the rim the most of this drive. Inside: slip of the transmission. A short green bar at the top is good."),
         Mark(.06f, .72f, "Fuel trim. Near 0 is good. The outside pointer is the long-term trim, the fill of the light bar the actual rail pressure, the white line the requested one."),
-        Mark(.77f, .07f, "Load: how hard engine and transmission work together, calculated. The ring is the last 30 minutes. Blue is cold, white is all warm: ready for strong acceleration."),
+        Mark(.77f, .07f, "Total load of engine, transmission, turbo and alternator, calculated. The ring is the last 30 minutes, brighter and longer for more. Blue is cold, gray is all warm: ready for strong acceleration."),
         Mark(.12f, .385f, "Misfires. One bar per cylinder. On the ring: when they happened."),
         Mark(.77f, .77f, "Battery. The ring is its voltage over 30 minutes, the bar inside the estimated charge."),
     ), "Yellow comes early, to give you time before a check engine light. While the car moves only this page is there. Do not read it while you drive.", wide = .74f),
@@ -57,7 +57,7 @@ internal val GUIDE = listOf(
         Mark(.50f, .032f, "What stood out. Tap one to go to that moment."),
         Mark(.5f, .43f, "The whole trip. Move the window or pull its ends."),
         Mark(.93f, .75f, "The same graphs as on Readings. Tap or hold and move, and all of them and the video follow."),
-    ), "Share sends the data, the video or both. Only you can delete a trip."),
+    ), "Share sends the data, the video or both. Older drives that are safe in the cloud are archived: one line at the end shows them."),
     PageGuide(Signs.PULSE, "Health", "How the car changes over months", R.drawable.guide_health, listOf(
         Mark(.52f, .045f, "What service is due. Enter the mileage and past services."),
         Mark(.24f, .737f, "Each dot is a trip. The green band is where it used to be."),

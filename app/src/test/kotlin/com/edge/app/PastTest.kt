@@ -47,17 +47,26 @@ class PastTest {
         assertEquals("the car began anew and counted 2", 2, past.go(100, 110, misses = 2.0).last()!!.misses)
     }
 
-    @Test fun `work is a bar, nothing to do a dot, cold is blue and warm is white`() {
-        val (stands, slow, fast, gap) = loadRing(listOf(RingPart(0.0, 0.0), RingPart(30.0, .5), RingPart(130.0, 1.0), null))
+    @Test fun `work is a bar, nothing to do a dot, cold is blue and warm is gray`() {
+        val (stands, slow, fast, gap) = loadRing(listOf(RingPart(0.0, 0.0), RingPart(30.0, 1.0), RingPart(130.0, 1.0), null))
         assertEquals(0f, stands!!.height, 0f)
-        assertEquals(COLD.copy(alpha = .55f), stands.colour)
         assertTrue(slow!!.height in .3f..<fast!!.height)
-        assertEquals(lerp(COLD, WARM, .5f), slow.colour)
-        assertEquals(1f, fast.height, 0f)
-        assertEquals(WARM, fast.colour)
+        assertEquals(1f, fast.height, .001f)
         assertNull(gap)
+        fun light(c: androidx.compose.ui.graphics.Color) = c.red + c.green + c.blue
+        assertTrue("more load is brighter", light(fast.colour) > light(slow.colour) * 1.15f)
+        for (load in 1..100) loadRing(listOf(RingPart(load.toDouble(), 1.0))).single()!!.colour.let { assertTrue("$load is gray: $it", maxOf(it.red, it.green, it.blue) - minOf(it.red, it.green, it.blue) < .07f) }
+        loadRing(listOf(RingPart(30.0, 0.0))).single()!!.colour.let { assertTrue("cold is blue: $it", it.blue > it.red + .2f) }
         assertTrue(missRing(listOf(RingPart(), RingPart(misses = 1), RingPart(misses = 40))).map { it!!.height }.let { (none, few, many) -> none == 0f && few > .6f && many == 1f })
         assertEquals(listOf(.75f, .08f), voltRing(listOf(RingPart(volts = 14.0), RingPart(volts = 10.0))).map { it!!.height })
+    }
+
+    /** The owner on 2026-12-28: "so you could see the difference between 4, 5, 6". The ring is about 45 pixels deep on that phone. */
+    @Test fun `four, five and six percent can be told apart`() {
+        for (load in 1..8) assertTrue("$load", (loadBar(load + 1.0) - loadBar(load.toDouble())) * 45 >= 1f)
+        for (load in 3..5) assertTrue("$load: ${(loadBar(load + 1.0) - loadBar(load.toDouble())) * 45} px", (loadBar(load + 1.0) - loadBar(load.toDouble())) * 45 >= 1.3f)
+        assertEquals(1f, loadBar(100.0), .001f)
+        assertTrue((0..99).all { loadBar(it + 1.0) > loadBar(it.toDouble()) })
     }
 
     @Test fun `the small dials are greyer and darker, but not their warnings`() {
@@ -73,13 +82,13 @@ class PastTest {
         assertEquals(Ink.over, subdued(Ink.over))
     }
 
-    /** The owner on 2026-12-27: filled with lines to half the height if normal. On 2026-12-28: none is shown as none. */
-    @Test fun `a cylinder's bar is half full when all is normal`() {
+    /** The owner on 2026-12-28: no 0, but a look of how many misfires. */
+    @Test fun `a cylinder's bar tells how many it missed`() {
         assertEquals("none is none", 0f, missBar(0, 6, Level.NONE)!!, 0f)
-        assertTrue(missBar(1, 6, Level.NONE)!! in 0.5f..0.55f)
         assertNull("nothing known, nothing shown", missBar(null, 0, Level.NONE))
-        val worst = missBar(6, 6, Level.NONE)!!
-        assertTrue("the one that misses most still shows", worst > .55f && worst <= .7f && missBar(500, 500, Level.NONE)!! <= .701f)
+        val (one, three, ten) = listOf(1, 3, 10).map { missBar(it, 10, Level.NONE)!! }
+        assertTrue("$one $three $ten", one > .12f && three > one + .12f && ten > three + .12f)
+        assertTrue("even many normal ones stay below yellow", missBar(500, 500, Level.NONE)!! <= .701f)
         assertTrue(missBar(14, 14, Level.WATCH)!! > .8f && missBar(19, 19, Level.OVER) == 1f)
     }
 }

@@ -70,6 +70,7 @@ private const val STOOD_S = 4.0 // The recording pauses while codes are read, so
 private const val LEFT_AFTER_S = 20.0 // Longer than the engine rests at a traffic light most times. Read once in a trip.
 private const val BATTERY_AFTER_S = 20.0 // Into the trip, and only while the car stands.
 private const val ENGINE_OFF = "engine off"
+private const val JUST_PARKED_S = 600.0 // An answer of a car that parked this short a time ago is no new trip while its engine is off.
 
 /** What the car says without a list: the engine light, and how many codes are stored. */
 internal data class Lamp(val on: Boolean, val count: Int)
@@ -196,7 +197,7 @@ internal class Engine(
                 recoverPartials(folder, storage) // And one that was still waiting for room when this trip began.
                 tries = if (engineOff) 0 else 4 // A loose plug can end a trip while driving.
                 // Key on, engine off, on a charger: the high voltage alone is no reason to ask again at once.
-                chargeTry = if (engineOff) pace.now() + 900 else 0.0
+                chargeTry = if (stillParked) pace.now() + 20 else if (engineOff) pace.now() + 900 else 0.0
                 chargeMisses = 0
             } catch (e: AdapterError) {
                 countChargeMiss(asked)
@@ -348,6 +349,8 @@ internal class Engine(
     private var codesOf: CarProfile? = null // The car that all of this is about.
     private var knownCodes: List<String>? = null // Null until the last trips were looked at.
     private var faults: List<Fault> = emptyList()
+    private var parkedAt: Double? = null // When a trip with a running engine ended with the engine off.
+    private var stillParked = false
     private var codesTries = 0
     private var codesDue = 0.0
     private var earlierCodes: List<Map<String, Any?>> = emptyList() // Guarded by lock.
@@ -417,6 +420,7 @@ internal class Engine(
     /** One trip. True when it ended because the engine stayed off. */
     internal fun record(): Boolean {
         car = best()
+        stillParked = false
         // While the car is asked what it is, the screen stays with what it was last time.
         show(live.copy(phase = Phase.CONNECTING, message = "Asking the car which sensors it has.", car = live.car ?: car))
         val ended = connected { adapter ->
@@ -478,6 +482,13 @@ internal class Engine(
         val groups = learned?.groups ?: adapter.plan(keys)
         val lead = groups.firstOrNull() ?: throw AdapterError("The car lists sensors but answers none of them.")
         chargeMisses = 0 // It is awake. A bad connection from here on is no reason to stay away for long.
+        // Key off and doors make a parked car go silent and answer again. Seen on 2026-12-28: a second trip of two minutes with nothing in it.
+        if (!codesWanted && parkedAt.let { it != null && pace.now() - it < JUST_PARKED_S } && adapter.readGroup(lead).let { now -> now["010C"] == 0.0 && (now["010D"] ?: 0.0) == 0.0 }) {
+            doubt = false // It answered.
+            stillParked = true
+            return ENGINE_OFF
+        }
+        parkedAt = null
         if (codesOf !== car) { // Another car: what the last one had is not its own.
             codesOf = car
             lampKnown = null
@@ -822,12 +833,18 @@ internal class Engine(
                 else if (ran && !leftRead && !missed && adapter.ready && offSince.let { it != null && now - it >= LEFT_AFTER_S }) batteryLeft(adapter)
                 else if (now >= lampDue && !missed && adapter.ready) lampNow(adapter)
                 else if (codesNews && codesTries > 0 && now >= codesDue && !missed && adapter.ready && stoodSince != null && now - stoodSince >= STOOD_S) codesAlone(adapter)
-                if (offSince != null && now - offSince > settings.engineOffMinutes * 60) return ENGINE_OFF
+                if (offSince != null && now - offSince > settings.engineOffMinutes * 60) {
+                    if (ran) parkedAt = now
+                    return ENGINE_OFF
+                }
             } else {
                 empty++
                 gone++
                 if (rows > 0) stream.write(csvLine(listOf(numberText(elapsed)) + ids.map { "" } + "0"))
-                if (empty >= EMPTY_LIMIT) return "car went to sleep"
+                if (empty >= EMPTY_LIMIT) {
+                    if (ran) parkedAt = now
+                    return "car went to sleep"
+                }
                 // One answer that could not be read says nothing about the other readings. After some seconds of silence they are gone.
                 if (now - heardAt > SILENT_S) {
                     for (item in slower + ford) item.forget()

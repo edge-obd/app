@@ -33,6 +33,12 @@ class GaugeTest {
             assertTrue("$name: clear of the one two above", 2 * place.step >= place.side + Stagger.GAP - 1)
             assertTrue("$name: inside", 2 * place.step + place.side <= height + 1)
         }
+        // With room for a pointer on both sides they are as large as before.
+        for ((width, height) in listOf(352f to 752f, 352f to 712f, 403f to 830f, 312f to 540f)) {
+            val place = upright(width, height)
+            assertEquals("$width", Stagger(width - 7, height).side, place.side, 3f)
+            assertTrue("$width x $height", kotlin.math.hypot(width - 14 - place.side, place.step) >= place.side + Stagger.GAP - 1 && 2 * place.step + place.side <= height + 1)
+        }
         // Sideways the same is laid on its side. In one row they were 218 wide on the owner's phone.
         val sideways = Stagger(345f, 686f, Stagger.MOST_SIDEWAYS)
         assertTrue("${sideways.side}", sideways.side > 236 && 2 * sideways.step + sideways.side <= 687)
@@ -113,6 +119,7 @@ class GaugeTest {
         assertFalse(calm.transLeads)
         assertEquals("no words when all is well", "", temperatureWarning(calm))
         assertEquals(calm.coolantUsual, expected(Show.TEMPERATURES, calm))
+        assertEquals("boost has the needle", 10.0, expected(Show.SLIP_AND_BOOST, DriveView(boostTarget = 68.94757, slip = Reading(8.0)))!!.start, .001)
         val hot = calm.copy(trans = Reading(111.0), transLevel = Level.OVER, coolantLevel = Level.WATCH)
         assertTrue(hot.transLeads)
         assertEquals("Trans HOT", temperatureWarning(hot))

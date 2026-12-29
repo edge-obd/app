@@ -66,7 +66,7 @@ class Scenario internal constructor(
          */
         internal val ALL = listOf(
             Scenario("Cold start", "Blue is cold. Coolant warms first.", 60.0, Plot(TOWN + (60.0 to 45.0), coolant = 20.0, trans = 19.0, hurry = 2.5)),
-            Scenario("Healthy pull", "Fill: actual. Line: requested.", 36.0, Plot(PULL, RAMP), turbo),
+            Scenario("Healthy pull", "Needle: actual. Line: requested.", 36.0, Plot(PULL, RAMP), turbo),
             // Ford's bulletins 19-2346 and 22-2229 for the 2.0L: rough after standing, then it burns clean.
             Scenario("Coolant leak inside", "One cylinder misses after standing.", 60.0, Plot(TOWN + (60.0 to 45.0), coolant = 20.0, trans = 19.0, hurry = 2.5, misses = misses(1.5, 26.0, 1.0)), turbo),
             // High pressure in the cylinder asks most of the spark.

@@ -134,6 +134,14 @@ class AppSettings(context: Context) {
         get() = saved.getLong("film_bytes", 4_000_000_000)
         set(value) = saved.edit().putLong("film_bytes", value).apply()
 
+    /** Only the newest drives stand on the Trips page. Older ones that are safe in the cloud are cleared from the phone: [Archive]. */
+    var archive: Boolean
+        get() = saved.getBoolean("archive", true)
+        set(value) = saved.edit().putBoolean("archive", value).apply()
+
+    /** Nothing is cleared before the owner of the phone said yes to the terms that say so. */
+    val clearing: Boolean get() = archive && sending && sendTo == SendTo.CLOUD && useTerms == USE_TERMS
+
     var uploadOn: Boolean
         get() = saved.getBoolean("upload_on", false)
         set(value) = saved.edit().putBoolean("upload_on", value).apply()

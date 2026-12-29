@@ -27,8 +27,12 @@ data class Trip(
     val ended: String?,
     val uploaded: Boolean,
     val cloud: CloudMark? = null,
+    /** Its readings were cleared from this phone and are only in the cloud. */
+    val archived: Boolean = false,
 ) {
     val id: String get() = csv.nameWithoutExtension
+    /** The time it began, as it stands in its name: the same for every car. */
+    val order: String get() = id.substringAfter("_USB_")
     val car: CarProfile get() = Cars.ofFile(csv.name)
     val files: List<File> get() = listOfNotNull(csv, info)
 }
@@ -40,6 +44,42 @@ class TripStore(private val folder: File) {
         .sortedByDescending { it.name }
         .map(::read)
 
+    /** Those whose readings are only in the cloud, the newest first. What is known about each stays here: [clear]. */
+    fun archived(): List<Trip> = folder.listFiles().orEmpty()
+        .filter { it.isFile && it.name.endsWith(ARCHIVED) }.map { File(folder, it.name.removeSuffix(ARCHIVED) + ".csv") }
+        .filter { !it.exists() && Cars.TRIP_NAME.matches(it.name) }
+        .map(::read).sortedByDescending { it.order }
+
+    /**
+     * Takes only the large files away: the readings, and the tags made from them. The details stay, with the time, the trouble codes and the battery, because
+     * the copy in the cloud is not whole. So does what Health needs, which must have been written to [memory] before. Only [Archive] calls this.
+     */
+    internal fun clear(trip: Trip): Boolean {
+        require(trip.csv.parentFile == folder) { "Not a trip in this folder" }
+        check(trip.cloud?.state == InCloud.SENT && memory(trip.id).length() > 0) { "Not safe yet" }
+        File(folder, trip.id + ARCHIVED).writeText("")
+        if (!trip.csv.delete()) return false
+        studyFiles(trip.csv).forEach { it.delete() }
+        return true
+    }
+
+    /** The other way: [readings] of an archived drive are on the phone again. */
+    internal fun restore(trip: Trip, readings: File) {
+        require(trip.csv.parentFile == folder) { "Not a trip in this folder" }
+        val part = File(folder, trip.id + ".back")
+        try {
+            readings.copyTo(part, overwrite = true)
+            if (trip.csv.exists() || !part.renameTo(trip.csv)) throw IOException("No room on the phone")
+        } finally {
+            part.delete()
+        }
+        File(folder, trip.id + ARCHIVED).delete()
+        memory(trip.id).delete()
+    }
+
+    /** What Health needs of a drive whose readings are gone from the phone. Not in the cache, which Android may empty. */
+    internal fun memory(id: String) = File(folder, "$id.health")
+
     /** Only on the owner's word. Never called to make room. */
     fun delete(trip: Trip): Boolean {
         require(trip.csv.parentFile == folder) { "Not a trip in this folder" }
@@ -48,6 +88,8 @@ class TripStore(private val folder: File) {
         studyFiles(trip.csv).forEach { it.delete() }
         uploadedMark(trip).delete()
         cloudMark(trip.id).delete()
+        memory(trip.id).delete()
+        File(folder, trip.id + ARCHIVED).delete()
         return true
     }
 
@@ -99,10 +141,13 @@ class TripStore(private val folder: File) {
             ended = details.optString("ended").ifEmpty { null },
             uploaded = File(folder, csv.nameWithoutExtension + ".uploaded").exists(),
             cloud = cloudOf(csv.nameWithoutExtension),
+            archived = !csv.exists(),
         )
     }
 
     companion object {
+        private const val ARCHIVED = ".archived"
+
         fun realFolder(context: Context) = File(context.filesDir, "trips")
 
         /** Demo files stay here. Nothing lists, shares, exports or uploads this folder. */

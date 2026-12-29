@@ -11,10 +11,10 @@ import org.junit.Test
 class GraphsTest {
     private val going = LiveState(Phase.RECORDING)
 
-    @Test fun `every car shows nine or ten readings`() {
+    @Test fun `every car shows nine to eleven readings`() {
         for (car in Cars.ALL) {
             val graphs = Guides.of(car).graphs
-            assertTrue(car.name, graphs.sumOf { it.traces.size } in 9..10)
+            assertTrue(car.name, graphs.sumOf { it.traces.size } in 9..11)
             assertEquals("the title is the key on the screen", graphs.size, graphs.map { it.title }.toSet().size)
         }
     }
@@ -33,7 +33,7 @@ class GraphsTest {
     @Test fun `what does not arrive stays empty`() {
         val history = History(Graphs.EDGE)
         history.add(going, DriveView(coolant = Reading(88.0)), 1.0)
-        assertEquals(listOf(88.0) + List(9) { null }, history.all().single().values)
+        assertEquals(listOf(88.0) + List(10) { null }, history.all().single().values)
         assertNull(nearest(history.all(), 5.0))
         assertEquals(1.0, nearest(history.all(), 3.0)!!.at, 0.0)
     }

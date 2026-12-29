@@ -48,7 +48,7 @@ The core sees an adapter only as `SerialLink` in `Contract.kt`: write bytes, rea
 | Link | Where | State |
 |---|---|---|
 | USB, FTDI chip | `UsbLink.kt` | built, used on real drives |
-| Bluetooth, paired in Android first. No Bluetooth LE | `BluetoothLink.kt` | built, used on real drives since 2026-12-27. The cure for gauges that were blank for a while is SIMULATED only |
+| Bluetooth, paired in Android first. No Bluetooth LE | `BluetoothLink.kt` | built, used on real drives since 2026-12-27. The cure for gauges that stood blank is confirmed: MEASURED on 2026-12-28, a row every 0.73 s, transmission and boost blank in 2 % of them |
 | Simulated car | `Demo.kt`, `DemoDrive.kt` in the core | built, used by the demo |
 
 ## Core: reading and recording
@@ -83,7 +83,7 @@ These are fixed rules. A learned model looks at shared drives in the cloud, for 
 
 `RecordService.kt` records in the background. `Wakeups.kt` ends the rest of a parked car when the phone moves, is taken in hand or gets power, or when the car's own Bluetooth connects to it. The motion sensors are used for nothing else, and nothing of it is stored.
 
-`CarGuide.kt` holds what the app shows and says about each car: gauges, limits and where to look first. The screens are Jetpack Compose, and the gauges are drawn by our own code: `Gauge.kt`, `SharedDial.kt` for the three large ones and `EdgeDial.kt` for the small ones. `Wear.kt` compares the parts with the car's first trips. `Tour.kt` is the tour in the demo.
+`CarGuide.kt` holds what the app shows and says about each car: gauges, limits and where to look first. The screens are Jetpack Compose, and the gauges are drawn by our own code: `Gauge.kt`, `SharedDial.kt` for the three large ones and `EdgeDial.kt` for the small ones. `Wear.kt` compares the parts with the car's first trips. `Tour.kt` is the tour in the demo. `Turn.kt` tells to which side the phone is turned, so that each gauge keeps its place.
 
 ## One trip format everywhere
 
@@ -93,6 +93,8 @@ These are fixed rules. A learned model looks at shared drives in the cloud, for 
 | `<trip>.json` | car, adapter, app version, codes, gaps |
 | `<trip>.study.json` | tags: conditions, events, facts, relations, and where in the car each belongs |
 | `<trip>.vectors.csv` | numbers for every stretch of up to about 20 seconds, for learning |
+
+When a trip is archived, `Archive.kt` clears the CSV and the last two from the phone. It checks first that the cloud holds every row, and keeps the JSON and what Health needs (`<trip>.health`).
 
 The last two are worked out from the first two and can be made again at any time. Every recorder writes the first two in the same way, so everything behind them keeps working.
 

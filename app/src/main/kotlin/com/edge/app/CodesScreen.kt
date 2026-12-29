@@ -63,7 +63,7 @@ fun CodesScreen(live: Runner.Live, actions: Actions, here: Boolean = true) {
     LaunchedEffect(askAlone) { if (askAlone) actions.readCodes() }
     // Made up in the demo: the owner's trips are not even opened then. A finished trip brings its own readings along.
     val kept by produceState<List<CodeReading>?>(null, live.car, live.demo, live.state.tripId, live.running) {
-        value = if (live.demo) demoReadings(System.currentTimeMillis(), live.car) else withContext(Dispatchers.IO) { codeReadingsOf(TripStore(TripStore.realFolder(context)).list(), live.car) }
+        value = if (live.demo) demoReadings(System.currentTimeMillis(), live.car) else withContext(Dispatchers.IO) { TripStore(TripStore.realFolder(context)).let { codeReadingsOf(it.list() + it.archived(), live.car) } }
     }
     Page {
         Head(live, state, book, actions::readCodes)

@@ -39,7 +39,7 @@ internal fun expected(what: Show, d: DriveView): ClosedFloatingPointRange<Double
         Show.COOLANT -> d.coolantUsual
         Show.TRANSMISSION -> d.transUsual
         Show.TEMPERATURES -> if (d.transLeads) d.transUsual else d.coolantUsual
-        Show.BOOST -> only(psi(d.boostTarget))
+        Show.BOOST, Show.SLIP_AND_BOOST -> only(psi(d.boostTarget))
         Show.FUEL_RAIL -> only(kpsi(d.railTarget.value))
         // Between the two bars of the long-term trim. The limits stay where they are, or a slowly growing fault would turn green.
         Show.FUEL_TRIM, Show.FUEL -> d.trimLongRange ?: -3.0..3.0
@@ -47,7 +47,7 @@ internal fun expected(what: Show, d: DriveView): ClosedFloatingPointRange<Double
         Show.ENGINE_SPEED -> if (!d.engineRunning) null else if ((d.speed ?: return null) < 3) 650.0..900.0 else 1200.0..2800.0
         Show.GEAR -> only(d.gearAsked?.toDouble())
         // MEASURED on the Edge: 17 while it stands. Driving with an open converter, half of the readings are from 22 to 193.
-        Show.CONVERTER_SLIP, Show.SLIP_AND_BOOST -> if (d.slipTarget != null) only(d.slipTarget) else if (d.converterOpen && (d.speed ?: 0.0) > 3) 20.0..200.0 else 0.0..50.0
+        Show.CONVERTER_SLIP -> if (d.slipTarget != null) only(d.slipTarget) else if (d.converterOpen && (d.speed ?: 0.0) > 3) 20.0..200.0 else 0.0..50.0
         Show.SPARK -> if (!d.engineRunning) null else if ((d.speed ?: return null) < 3) 5.0..20.0 else 15.0..40.0
         // MEASURED on the Edge: 10 to 45 degrees above the air outside.
         Show.INTAKE_AIR -> d.outside?.let { it + 10..it + 45 }

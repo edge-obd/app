@@ -9,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import com.edge.core.Cars
+import com.edge.core.DemoStage
+import com.edge.core.LiveState
 import com.edge.core.Phase
 import java.io.File
 import java.time.Duration
@@ -41,6 +44,30 @@ class DemoFramesTest {
         film(File(out!!, "drive-sideways"), "w891dp-h411dp-land-mdpi", states, 5.0..27.0) { live, screen -> DriveScreen(live, false, AdapterStatus.NONE, screen) }
         film(File(out, "drive-upright"), "w411dp-h891dp-mdpi", states, 5.0..23.0) { live, screen -> DriveScreen(live, false, AdapterStatus.NONE, screen) }
         film(File(out, "readings"), "w411dp-h891dp-mdpi", states, 24.0..46.0, 6) { live, _ -> ReadingsScreen(live) }
+    }
+
+    /** The Drive page upright in single scenarios of the demo, for the pictures of one gauge each. Sizes as on a phone of 720 by 1600 pixels. */
+    @Test fun scenarios() {
+        val wanted = mapOf("Healthy pull" to "boost", "Weak fuel pump" to "rail", "Coolant loss" to "coolant", "Stuck purge valve" to "trim", "Transmission slips" to "slip")
+        for ((name, file) in wanted) scene(name, file, "w360dp-h752dp-xhdpi")
+    }
+
+    /** The first picture of the public page: a strong pull with the phone sideways. */
+    @Test fun sideways() = scene("Healthy pull", "pull-sideways", "w800dp-h360dp-land-xhdpi")
+
+    private fun scene(name: String, file: String, size: String) {
+        val out = System.getenv("EDGE_FRAMES")
+        assumeTrue(out != null)
+        val sensors = Cars.EDGE.columnsByHeader.values.filter { !it.header.startsWith("BOOST_") } // As the car: it does not answer these.
+        val stage = DemoStage(Cars.EDGE)
+        do stage.move(1) while (stage.scenario?.name != name)
+        val seconds = stage.scenario!!.seconds
+        val model = DriveModel(Guides.EDGE, Past.DEMO_SECONDS, MisfireRate.DEMO_STAYS)
+        val states = (0 until (seconds * 4).toInt()).map { i ->
+            val state = stage.show(LiveState(Phase.RECORDING, sensors = sensors, tripId = "demo", rows = i + 1), 1000.0 + i / 4.0).first
+            i / 4.0 to Runner.Live(true, true, state, model.add(state, 1000.0 + i / 4.0).copy(charge = 78))
+        }
+        film(File(out!!, file), size, states, 1.0..minOf(seconds - 1, 38.0), 6) { live, screen -> DriveScreen(live, false, AdapterStatus.NONE, screen) }
     }
 
     /** Every state of the demo with its second. */

@@ -70,7 +70,7 @@ First look whether it can be calculated. That adds no traffic and no risk.
 | engine speed, road speed, gear | slip of the converter and of the clutches |
 | coolant, outside air, load, time | thermostat, flow, a weak pump |
 | misfires by cylinder, temperature, load | plug, coil, or coolant in one cylinder |
-| manifold pressure, engine speed, slip | the load of engine and transmission together: `SystemLoad.kt` |
+| manifold pressure, engine speed, slip, alternator current, boost | the total load of engine, transmission, turbo and alternator: `SystemLoad.kt` |
 
 A good new signal has:
 
