@@ -110,9 +110,9 @@ internal fun loadRing(past: List<RingPart?>): List<Tick?> = past.map { one ->
     if (load < 1) Tick(0f, colour.copy(alpha = .75f)) else Tick(long, colour)
 }
 
-/** Nothing missed is a mere dot, like the trip while the car stands: the owner's wish of 2026-12-27. Where the engine missed it is a line, the longer the more, full at 10. */
+/** Nothing missed is a mere dot, like the trip while the car stands: the owner's wish of 2026-12-27. Where the engine missed it is a line, the longer the more, full at 10: light grey for single ones, yellow where they gathered. */
 internal fun missRing(past: List<RingPart?>): List<Tick?> = past.map { one ->
-    if (one == null) null else if (one.misses <= 0) Tick(0f, Ink.grey) else Tick((.6f + .04f * one.misses).coerceAtMost(1f), Ink.watch)
+    if (one == null) null else if (one.misses <= 0) Tick(0f, Ink.grey) else Tick((.6f + .04f * one.misses).coerceAtMost(1f), if (one.gathered) Ink.watch else WARM)
 }
 
 /** The highest bar of a cylinder within the normal range, and how many misfires fill it at least. */
@@ -142,9 +142,10 @@ internal enum class Edge { LEFT, RIGHT, BOTTOM, TOP }
 /**
  * A small dial whose middle is the [edge] of the screen, so it looks like a C, or like a hill or a bowl when the phone is held sideways. Its ring is
  * the last half hour, from the bottom to the top or from left to right. The owner's wishes of 2026-12-27.
+ * When the phone is turned the arc stays, and the words spin level if the dial has a [name] for that.
  */
 @Composable
-internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
+internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier, name: Any? = null) {
     val low = edge == Edge.BOTTOM
     val flat = low || edge == Edge.TOP
     val right = edge == Edge.RIGHT
@@ -187,13 +188,14 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
         },
         contentAlignment = if (low) Alignment.BottomCenter else if (flat) Alignment.TopCenter else if (right) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        if (flat) return@BoxWithConstraints Hill(one, minOf(maxHeight, maxWidth / 2) - 4.dp, hangs = !low)
+        val words = if (name == null) Modifier else Modifier.spinsLevel("words $name", grows = false)
+        if (flat) return@BoxWithConstraints Hill(one, minOf(maxHeight, maxWidth / 2) - 4.dp, hangs = !low, words)
         val radius = minOf(maxWidth, maxHeight / 2) - 4.dp
         // Everything stands right at the edge of the screen, which is the middle of this dial: the owner's wish of 2026-12-27.
         val inside = radius * (1 - one.deep) - AT_EDGE - 5.dp
         val side = if (right) Alignment.End else Alignment.Start
         val title = if (one.colour == Ink.text || one.colour == OLD) LETTERS else one.colour
-        Column(Modifier.padding(start = if (right) 0.dp else AT_EDGE, end = if (right) AT_EDGE else 0.dp).width(inside), horizontalAlignment = side) {
+        Column(Modifier.padding(start = if (right) 0.dp else AT_EDGE, end = if (right) AT_EDGE else 0.dp).then(words).width(inside), horizontalAlignment = side) {
             if (one.unit != null) {
                 Digits(one.unit.first, one.unit.second, inside * .88f, 26f, subdued(one.colour))
                 Fit(one.name, inside * .92f, 12.5f, title)
@@ -212,13 +214,13 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier) {
 
 /** The same words in a dial that the lower edge cuts: there is more room to the sides and less above, so the picture stands beside the number. */
 @Composable
-private fun Hill(one: Extra, radius: Dp, hangs: Boolean) {
+private fun Hill(one: Extra, radius: Dp, hangs: Boolean, modifier: Modifier) {
     val inside = radius * (1 - one.deep) - 4.dp
     val picture = one.bars.isNotEmpty() || one.cell
     val room = if (picture) inside * .74f else inside * 1.5f
     val title = if (one.colour == Ink.text || one.colour == OLD) LETTERS else one.colour
     val below = picture && one.sign != null // A warning has two words and its sign: beside a picture it would be too small to read.
-    Column(Modifier.padding(bottom = if (hangs) 0.dp else AT_EDGE, top = if (hangs) 2.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.padding(bottom = if (hangs) 0.dp else AT_EDGE, top = if (hangs) 2.dp else 0.dp).then(modifier), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (hangs) Alignment.Top else if (below) Alignment.CenterVertically else Alignment.Bottom) {
             Column(if (picture) Modifier.width(room) else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
                 if (one.unit != null) Digits(one.unit.first, one.unit.second, inside * .88f, 22f, subdued(one.colour))
@@ -271,7 +273,7 @@ internal fun fitting(text: String, room: Dp, most: Float, weight: FontWeight): T
     }
 }
 
-/** One bar of short lines for each cylinder with its number below, empty as long as it missed nothing: grey as long as it is in the normal range, yellow near the car's own limit, red past it. */
+/** One bar of short lines for each cylinder with its number below, empty as long as it missed nothing: light grey for a few far apart, yellow when they gather, red past the car's own limit. */
 @Composable
 private fun Cylinders(one: Extra, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
@@ -290,7 +292,7 @@ private fun Cylinders(one: Extra, modifier: Modifier) {
             drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF1E242A), Color(0xFF343D46)), 0f, high), Offset(left, 0f), Size(wide, high), round)
             if (filled != null && filled > 0f) {
                 val tall = (high * filled.coerceAtMost(1f)).coerceAtLeast(3.dp.toPx())
-                val colour = subdued(lit(i) ?: Ink.grey)
+                val colour = subdued(lit(i) ?: Ink.grey, .98f)
                 drawRoundRect(colour.copy(alpha = .16f), Offset(left - 2.dp.toPx(), high - tall - 2.dp.toPx()), Size(wide + 4.dp.toPx(), tall + 4.dp.toPx()), round * 1.4f)
                 val line = 1.5.dp.toPx()
                 val lines = (tall / (line * 1.8f)).toInt().coerceAtLeast(1)

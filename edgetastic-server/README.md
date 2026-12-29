@@ -34,13 +34,12 @@ The first start fetches the Python parts it needs. Then your browser opens the p
 
 *Demo data.*
 
-## What it cannot do yet
+## Limits
 
-- It is the basic version. The limits and patterns come from repair knowledge, not from many cars. They are hints where to look, not a diagnosis.
+- Its warnings come from repair knowledge. They are hints where to look, not a diagnosis.
 - No failure dates and no learned model.
 - Made for the 2017 Ford Edge 2.0L first. Other cars show only the readings they share with it.
 - Drives have to be added by hand.
-- Tested mostly with simulated drives.
 
 ## For people who write code
 

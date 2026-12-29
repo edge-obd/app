@@ -3,6 +3,7 @@ package com.edge.app
 import com.edge.core.BatteryWatch
 import com.edge.core.CarProfile
 import com.edge.core.Cars
+import com.edge.core.PlugReading
 import com.edge.core.TroubleCodes
 import java.io.File
 
@@ -100,9 +101,14 @@ private fun demoEcoBoost(car: CarProfile, now: Long): List<TripSummary> {
             told = ASKED.filterTo(HashSet(), ::tells),
         )
         val battery = if (n % 2 == 1 && (car === Cars.EDGE || car === Cars.EDGE20)) BatteryWatch(630 + 4 * n, 88 - (11 * drift).toInt()) else null
-        demoTrip(n, now, values, codes, battery, notes)
+        // The newest stop tells its drain: it needs the charge before it too.
+        val told = if (battery == null && n == TRIPS - 2 && (car === Cars.EDGE || car === Cars.EDGE20)) BatteryWatch(630 + 4 * n, 81, 82) else battery
+        demoTrip(n, now, values, codes, told, notes)
     }
 }
+
+/** Fourteen hours of a parked car, made up as all the rest: the voltage settles, and then falls slowly. */
+internal fun demoPlug(now: Long): List<PlugReading> = List(15) { hour -> PlugReading(now - (15 - hour) * 3_600_000L, listOf(12.9, 12.8, 12.7).getOrElse(hour) { if (hour < 9) 12.6 else 12.5 }) }
 
 /** A made-up service list in [file], which is thrown away and written anew each time. */
 internal fun demoService(file: File, now: Long): ServiceLog {

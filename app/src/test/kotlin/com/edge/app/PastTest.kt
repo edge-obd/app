@@ -58,6 +58,7 @@ class PastTest {
         for (load in 1..100) loadRing(listOf(RingPart(load.toDouble(), 1.0))).single()!!.colour.let { assertTrue("$load is gray: $it", maxOf(it.red, it.green, it.blue) - minOf(it.red, it.green, it.blue) < .07f) }
         loadRing(listOf(RingPart(30.0, 0.0))).single()!!.colour.let { assertTrue("cold is blue: $it", it.blue > it.red + .2f) }
         assertTrue(missRing(listOf(RingPart(), RingPart(misses = 1), RingPart(misses = 40))).map { it!!.height }.let { (none, few, many) -> none == 0f && few > .6f && many == 1f })
+        assertEquals("single ones are grey, gathered ones yellow", listOf(WARM, Ink.watch), missRing(listOf(RingPart(misses = 1), RingPart(misses = 3, gathered = true))).map { it!!.colour })
         assertEquals(listOf(.75f, .08f), voltRing(listOf(RingPart(volts = 14.0), RingPart(volts = 10.0))).map { it!!.height })
     }
 

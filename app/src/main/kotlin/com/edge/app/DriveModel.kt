@@ -238,6 +238,7 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
         val misses = (1..cylinders).map { kept(state, "MISSES_CYL$it (count)").value }
         // Only Ford's own list has a total. Elsewhere it is the sum, once every cylinder was told.
         val missed = if ("MISSES (count)" in headers || misses.any { it == null }) kept(state, "MISSES (count)") else Reading(misses.sumOf { it ?: 0.0 }, unproven = true)
+        val missLevels = if (misses.all { it == null }) emptyList() else misfireRate.add(now, rpm, misses)
 
         // With the engine off, a battery sits under this limit without anything being wrong.
         val voltsLevel = voltsHold.update(now, volts?.let {
@@ -299,10 +300,10 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
                 if (abs(it) > limits.slipOver) Level.OVER else if (abs(it) > limits.slipWatch) Level.WATCH else Level.NONE
             }),
             misfires = missed,
-            misfireLevels = if (misses.all { it == null }) emptyList() else misfireRate.add(now, rpm, misses),
+            misfireLevels = missLevels,
             misfiresBy = if (misses.all { it == null }) emptyList() else misses.map { it?.toInt() },
             warmth = warmth,
-            past = past.add(now, load, warmth, missed.value, volts, voltsLevel != Level.NONE),
+            past = past.add(now, load, warmth, missed.value, volts, voltsLevel != Level.NONE, missLevels.any { it != Level.NONE }),
             charge = state.charge,
             spark = state.reading("SPARKADV (deg)").value,
             gear = Reading(liveGear?.gear?.toDouble(), liveGear?.byInput == true),

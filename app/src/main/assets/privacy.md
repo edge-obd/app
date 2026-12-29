@@ -1,12 +1,13 @@
 # Privacy
 
-Version 3, 27 December 2026. Edgetastic and EDGE-OBD are published by **Revapple Labs**, which is also responsible for the data in the EDGE-OBD cloud.
+Version 4, 29 December 2026. Edgetastic and EDGE-OBD are published by **Revapple Labs**, which is also responsible for the data in the EDGE-OBD cloud.
 
 **In short: no drive is sent until you tap *Agree and share* on the first screen. The switch for sharing is already on there: turn it off first if you do not want to share.** No account, no ads, no trackers, no selling of data.
 
 ## What is kept on your phone
 
 - your trips: what the car reported, trouble codes, date and time. If you share, the readings of drives older than the newest 10 are cleared here once your folder in the cloud holds them, and are fetched from there when you open one. Settings, *Archive older drives*, turns that off
+- the battery voltage of the parked car, asked of the adapter about once an hour while the phone is near it. It stays on this phone
 - dashcam videos, if you turn the dashcam on. They have no sound. The oldest go when the room you allow for them is full
 - your settings. Keys are kept encrypted
 

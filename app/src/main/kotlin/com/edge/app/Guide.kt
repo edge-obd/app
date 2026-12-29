@@ -43,7 +43,7 @@ internal class PageGuide(
 internal val GUIDE = listOf(
     PageGuide(Signs.GAUGE, "Drive", "The gauges, for a short look", R.drawable.guide_drive, listOf(
         Mark(.06f, .03f, "Coolant on the needle. Oil outside and transmission inside as bars. Blue is cold, green is good, red is too hot."),
-        Mark(.38f, .37f, "Boost: the needle is what the engine has, the white line what it requests, the small pointer at the rim the most of this drive. Inside: slip of the transmission. A short green bar at the top is good."),
+        Mark(.38f, .37f, "Boost: the needle is what the engine has, the pointer at the rim what it requests, the white line the most of this drive. Inside: slip of the transmission. A short green bar at the top is good."),
         Mark(.06f, .72f, "Fuel trim. Near 0 is good. The outside pointer is the long-term trim, the fill of the light bar the actual rail pressure, the white line the requested one."),
         Mark(.77f, .07f, "Total load of engine, transmission, turbo and alternator, calculated. The ring is the last 30 minutes, brighter and longer for more. Blue is cold, gray is all warm: ready for strong acceleration."),
         Mark(.12f, .385f, "Misfires. One bar per cylinder. On the ring: when they happened."),

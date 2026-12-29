@@ -46,8 +46,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.edge.core.BATTERY_AH
 import com.edge.core.CarProfile
 import com.edge.core.Cars
+import com.edge.core.PlugReading
+import com.edge.core.drainText
+import com.edge.core.plugText
 import java.io.File
 import java.text.DateFormat
 import java.text.ParsePosition
@@ -67,26 +71,28 @@ fun HealthScreen(live: Runner.Live) {
         // Made up, in a file of its own. The owner's trips and service list are not even opened.
         val now = remember(car) { System.currentTimeMillis() }
         val log = remember(car) { demoService(File(context.cacheDir, "demo-service.json"), now) }
-        HealthView(car, remember(car) { demoTrips(car, now) }, log, remember { CodeBook(context) }, now, "SIMULATED: made-up trips. Yours come back when the demo stops.", said = if (Analysis.covers(car)) remember { demoFeedback() } else null) { LookAtCard(lookAt(live.scenario?.name, car), live.scenario?.name) }
+        HealthView(car, remember(car) { demoTrips(car, now) }, log, remember { CodeBook(context) }, now, "SIMULATED: made-up trips. Yours come back when the demo stops.", said = if (Analysis.covers(car)) remember { demoFeedback() } else null, plug = remember(car) { demoPlug(now) }) { LookAtCard(lookAt(live.scenario?.name, car), live.scenario?.name) }
         return
     }
     val settings = remember { AppSettings(context) }
     var trips by remember(car) { mutableStateOf<List<TripSummary>?>(null) }
     var done by remember(car) { mutableStateOf("") }
+    var plug by remember { mutableStateOf(emptyList<PlugReading>()) }
     LaunchedEffect(car, live.state.tripId) {
+        plug = withContext(Dispatchers.IO) { plugLog(context).all() }
         trips = withContext(Dispatchers.IO) {
             Health(TripStore(TripStore.realFolder(context)), File(context.cacheDir, "health")).summaries(car) { n, all -> done = "Reading trip $n of $all." }
         }
     }
     val known = trips
     if (known == null) Page { Card { Heading(Signs.PULSE, "Reading your trips", done) } }
-    else HealthView(car, known, remember(car) { ServiceLog(serviceFile(context, car)) }, remember { CodeBook(context) }, said = Analysis.now?.takeIf { Analysis.covers(car) && Analysis.isOn(settings) })
+    else HealthView(car, known, remember(car) { ServiceLog(serviceFile(context, car)) }, remember { CodeBook(context) }, said = Analysis.now?.takeIf { Analysis.covers(car) && Analysis.isOn(settings) }, plug = plug)
 }
 
 fun serviceFile(context: Context, car: CarProfile) = File(context.filesDir, "service-${car.id}.json")
 
 @Composable
-fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), hint: String = "", said: Feedback? = null, first: @Composable () -> Unit = {}) {
+fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), hint: String = "", said: Feedback? = null, plug: List<PlugReading> = emptyList(), first: @Composable () -> Unit = {}) {
     val trends = remember(trips, Units.fahrenheit) { trendsOf(trips) }
     val history = remember(trips) { codeHistoryOf(trips) }
     var changes by remember { mutableIntStateOf(0) } // The service list was changed.
@@ -107,7 +113,7 @@ fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book:
         if (trends.isEmpty()) Card { Dim("Nothing to compare yet. Every recorded trip adds to this.") }
         for (trend in trends.sortedByDescending { it.level }) TrendCard(trend)
         if (trends.isNotEmpty()) Dim("The newest 3 to 5 trips against the first $FIRST_TRIPS. After a repair the change stays. " + (if (car === Cars.ANY) "Trips of different cars are mixed here. " else "") + "This shows change. It cannot say when a part will fail." + if (trends.any { "*" in it.metric.title }) " * Ford-only, not verified." else "")
-        BatteryCard(trips)
+        BatteryCard(trips, plug)
         Section("Trouble codes over time")
         CodesOverTime(history, car, book)
     }
@@ -317,15 +323,38 @@ private fun Curve(points: List<Double>, trend: MetricTrend, colour: Color) = Can
 }
 
 @Composable
-private fun BatteryCard(trips: List<TripSummary>) {
-    val newest = trips.filter { it.battery != null }.maxByOrNull { it.id.substringAfter("_USB_") }?.battery ?: return
-    val charge = newest.chargePercent
+internal fun BatteryCard(trips: List<TripSummary>, plug: List<PlugReading>) {
+    val newest = trips.filter { it.battery != null }.maxByOrNull { it.id.substringAfter("_USB_") }?.battery
+    val standing = remember(trips, plug) { standingOf(trips, plug) }
+    val stop = remember(trips, plug) { parkedOf(trips, plug) }
+    if (newest == null && standing.isEmpty() && stop == null) return
     Section("Battery")
-    Fold(Signs.BATTERY, "Charge", newest.days?.let { "$it days in the car" } ?: "Age not told", Ink.good, value = charge?.let { "$it %" } ?: DASH, always = charge?.let { { Bar(it / 100f, Ink.good) } }) {
-        parkedOf(trips)?.let { Text(parkedText(it), color = Ink.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+    if (newest != null) Fold(Signs.BATTERY, "Charge", newest.days?.let { "$it days in the car" } ?: "Age not told", Ink.good, value = newest.chargePercent?.let { "$it %" } ?: DASH, always = newest.chargePercent?.let { { Bar(it / 100f, Ink.good) } }) {
         for (line in batteryLines(trips, ::day)) Text(line, color = Ink.text, fontSize = 14.sp)
         Dim("As the car's body computer counts it. The days start over only when a new battery is made known to the car.")
     }
+    if (standing.isEmpty() && stop == null) return
+    val load = stop?.let { it.milliamps?.let { all -> "$all mA" } ?: it.under?.let { all -> "< $all mA" } }
+    Fold(Signs.PLUG, "Vampire drain", if (load == null) "What the parked car takes" else "Estimate for the parked car", Ink.cold, true, value = load ?: "") {
+        stop?.let { Text(drainText(it), color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp) }
+        if (standing.isNotEmpty()) {
+            PlugCurve(standing)
+            Text(plugText(standing), color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+        Dim("About once an hour the phone asks the adapter for the voltage, when it is near the car. The car is not asked. The load is reckoned for a battery of $BATTERY_AH Ah, which is assumed. In the first hours after a drive the voltage falls by itself.")
+    }
+}
+
+/** The voltage of the parked car over the hours, a dot for each reading. At least half a volt high, so that one step of the adapter looks small. */
+@Composable
+private fun PlugCurve(all: List<PlugReading>) = Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+    val centre = (all.maxOf { it.volts } + all.minOf { it.volts }) / 2
+    val half = maxOf((all.maxOf { it.volts } - all.minOf { it.volts }) / 2, .25)
+    val (from, span) = all.first().millis to maxOf(1L, all.last().millis - all.first().millis).toDouble()
+    val spots = all.map { Offset((8 + (it.millis - from) / span * (size.width - 16)).toFloat(), ((centre + half - it.volts) / (2 * half) * (size.height - 16) + 8).toFloat()) }
+    val line = Path().apply { spots.forEachIndexed { i, spot -> if (i == 0) moveTo(spot.x, spot.y) else lineTo(spot.x, spot.y) } }
+    drawPath(line, Ink.dim, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    spots.forEachIndexed { i, spot -> drawCircle(if (i == spots.lastIndex) Ink.cold else Ink.grey, (if (i == spots.lastIndex) 5.dp else 2.5.dp).toPx(), spot) }
 }
 
 @Composable

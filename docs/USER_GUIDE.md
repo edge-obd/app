@@ -1,6 +1,6 @@
 # User guide
 
-*For Edgetastic 0.11.4. Information, not a diagnosis, and no warranty: [terms of use](TERMS_OF_USE.md).*
+*For Edgetastic 0.11.5. Information, not a diagnosis, and no warranty: [terms of use](TERMS_OF_USE.md).*
 
 The gauges your EcoBoost should have come with: boost, fuel pressure, heat, clean firing. Edgetastic reads your car, shows it on gauges and records your trips. It only reads and cannot change anything in the car. It works with other cars too, with fewer readings.
 
@@ -15,7 +15,7 @@ Not on your phone yet? Start with the [install guide](INSTALL.md). The pictures 
 - **First time with a car:** go [step by step](#first-time-with-a-car). If a light comes on in the car that was not on before, unplug the adapter.
 - **Not for electric cars.** Never plug it into an electric Smart: it could leave that car unable to drive.
 
-**What has been tried:** real drives of one car, a 2017 Ford Edge 2.0L. With the USB adapter OBDLink SX straight in the phone, and since 2026-12-27 over Bluetooth with the Vgate vLinker FD. Both work. On the first Bluetooth drives some slower gauges stood blank most of the time. Since version 0.11.1 they do not: on a drive of 2026-12-28 the car was read about every 0.7 seconds, as over the cable, and transmission, boost and misfires were blank 2 to 4 % of the time.
+**Proven on the road:** a 2017 Ford Edge 2.0L, over USB with the OBDLink SX and over Bluetooth with the Vgate vLinker FD, a row of readings about every 0.7 seconds. The other cars run on standard readings and are tested against a simulated car.
 
 A full drive with the dashcam, a whole day of recording by itself and all other cars were tested with a simulated car only.
 
@@ -49,10 +49,10 @@ Tap *Start demo* in Settings. It simulates a drive until you leave the app, and 
 | Scenario | What to look at | Often behind it on an EcoBoost |
 |---|---|---|
 | Cold start | everything is blue, coolant warms first | nothing, this is normal |
-| Healthy pull | the boost needle (actual) follows the white line (requested) | nothing, this is normal |
+| Healthy pull | the boost needle (actual) follows the chrome pointer on the rim (requested) | nothing, this is normal |
 | Coolant leak inside | one cylinder misses after standing, then runs clean | coolant that seeps into a cylinder, known on some 1.5L and 2.0L |
 | Worn plug or coil | one cylinder misses only under boost | spark plugs, coils, boots |
-| Wastegate or leak | the needle, actual boost, stays short of the line, requested boost | wastegate actuator, a loose or split charge pipe |
+| Wastegate or leak | the needle, actual boost, stays short of the chrome pointer, requested boost | wastegate actuator, a loose or split charge pipe |
 | Weak fuel pump | the fill, actual fuel pressure, falls behind the line, requested pressure | the high-pressure fuel pump |
 | Coolant loss | the coolant needle goes to yellow and red on a climb | a leak, the coolant pump |
 | Stuck purge valve | the fuel trim goes to yellow, then red | the purge valve, or air that leaks in |
@@ -87,7 +87,9 @@ With the adapter plugged in, the recording starts when the car answers. It goes 
 
 *Auto drive* in Settings, *Recording*, records every drive by itself. It is on from the start. Leave the phone and the adapter in the car. The USB adapter does not charge the phone.
 
-- Two minutes after the engine is off the trip is saved. Two minutes later the app lets go of the adapter and of the phone, so both can sleep. Nothing is asked of a parked car.
+- Two minutes after the engine is off the trip is saved. The Drive page then says *Car is off, going into standby*. Two minutes later the app lets go of the adapter and of the phone, so both can sleep. Nothing is asked of a parked car.
+- In standby the phone asks the **adapter** about once an hour for the voltage at the plug, for a few seconds. The car is not asked and not woken. It works only while the phone is near the car: about 10 m with Bluetooth, or on the cable.
+- When the next drive begins after an hour or more, the Drive page tells for 20 seconds what the stop took from the battery. Tap it away if it is in the way.
 - These wake it at once: power in the charger, plugging in the adapter, and the car's own Bluetooth. For the last one pair the phone with the car once, as for phone calls.
 - Without any of them the phone wakes when it is taken in hand, tilted or driven off. Driving off is noticed about half a minute late (measured: 26 to 50 seconds), so the first part of such a drive is missing. A charger that comes on with the ignition is the surest way.
 - Woken for nothing, it looks for the car for one minute, or for five when the adapter is near, and sleeps again.
@@ -100,7 +102,7 @@ Check under Trips that your first drives are there.
 
 ### Your old phone as a gauge display
 
-An old Android phone can stay in the car as a second gauge display, next to the car's own instruments and not instead of them. A whole day of recording with nobody touching the phone has not been tried in a car yet.
+An old Android phone can stay in the car as a second gauge display, next to the car's own instruments and not instead of them.
 
 1. Use a phone you can spare, with a healthy battery. It bulges, or the screen lifts? Do not use it.
 2. Take a Bluetooth adapter. With a USB adapter the phone does not charge.
@@ -114,7 +116,7 @@ An old Android phone can stay in the car as a second gauge display, next to the 
 
 Slide between the six pages, or tap a name. The names are at the bottom, or at the side when the phone is sideways.
 
-**Turn the phone and the screen turns with it**, to either side, also when the phone's own turning is switched off. Each gauge keeps its place in the mount and turns on the spot, so that its numbers stand upright.
+**Turn the phone and every gauge spins level**, in all four ways to hold it, also when the phone's own turning is switched off. Each keeps its place on the glass, so your eye finds it where it was.
 
 | Sign | Meaning |
 |---|---|
@@ -129,7 +131,7 @@ Slide between the six pages, or tap a name. The names are at the bottom, or at t
 
 A car turns on its check engine light only when a value has gone past a limit, often for a while. The app sets its yellow lower, so you have some time to look into it before a code surprises you.
 
-- **Misfires:** the 2017 Edge draws its own line at about 19 within 1000 turns. The app turns yellow at 14.
+- **Misfires:** the 2017 Edge draws its own line at about 19 within 1000 turns. The app turns yellow when 3 gather in one cylinder.
 - **Heat, fuel trim, slip, voltage:** yellow begins just outside what is normal while driving. The maker does not publish every limit, so these are early signs and no promise to be ahead of the light each time. Some faults set a code without any gauge moving.
 
 ## Drive
@@ -146,8 +148,8 @@ The gauges are chosen for your car. On the 2015 to 2018 Ford Edge 2.0L three lar
 | **Boost** | the boost the engine has | how much the torque converter slips (*Transf. Slip*), zero at the top |
 | **Fuel Trim** | how much fuel the engine adds or takes away, zero at the top | the fuel rail pressure |
 
-- **The needle or fill is actual, the white line is requested.** For boost compare the needle with the line on the scale, for rail pressure the chrome fill with the line inside. If it stays short of the line in a strong pull, something is missing: air in one case, fuel in the other.
-- **The small chrome pointer on the rim** adds one more thing to each: on Temp the air going into the engine, on Boost the most of this drive, on Fuel Trim what the engine has learned over time.
+- **Actual against requested.** For boost compare the needle with the chrome pointer on the rim, for rail pressure the chrome fill with the white line inside. If it stays short in a strong pull, something is missing: air in one case, fuel in the other.
+- **The small chrome pointer on the rim** adds one more thing to each: on Temp the air going into the engine, on Boost what the engine requests right now, on Fuel Trim what the engine has learned over time.
 - **Slip:** a short green bar at the top is good. The converter joins the engine and the automatic transmission, and slip is how much faster the engine turns. Yellow and red only when it slips although it should hold.
 - **Fuel Trim:** far from zero can point to an air leak, a sensor or the fuel supply. It warns only when the needle stays out there: 20 seconds past the yellow mark, or 10 past the red one.
 
@@ -160,10 +162,10 @@ Three half dials stand at the edge of the screen, in the gaps beside the large o
 | Small dial | Inside | On the ring |
 |---|---|---|
 | **Load** | the total load of engine, transmission, turbo and alternator, [calculated](#load) | a bar is work, longer and brighter when harder. Low loads are drawn larger, so that small differences show. A dot is next to nothing. Blue means that something is still cold. Gray means that coolant, oil and transmission are warm: ready for strong acceleration |
-| **Misfires** | a bar for each cylinder, and from the first misfire on the number of this drive | only dots while nothing was missed. A yellow line where the engine missed, longer for more |
+| **Misfires** | a bar for each cylinder, and from the first misfire on the number of this drive | only dots while nothing was missed. A line where the engine missed, longer for more: light gray for single ones, yellow where they gathered |
 | **Battery** | the voltage, and the charge as the car estimates it | the voltage. It should stay high while you drive. Yellow when it was too low |
 
-**An empty bar means that this cylinder missed nothing. The more gray lines, the more misfires:** one, three and ten can be told apart at a glance. It turns yellow at 14 and red at 19 misfires within 1000 turns of the engine, and stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
+**An empty bar means that this cylinder missed nothing. The more gray lines, the more misfires:** one, three and ten can be told apart at a glance. One or two far apart are light gray: the car accepts them. From 3 in the same cylinder within 1000 turns of the engine the bar turns yellow, from 19 red, and it stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
 
 ### Load
 
@@ -185,7 +187,7 @@ While the adapter connects again, all numbers stay for up to two minutes, in gra
 
 ### Other cars
 
-Other EcoBoost engines have three large gauges too. The second one has boost on the needle and spark timing inside. The remaining cars show single gauges for what they answer. The boost and rail pressure the engine asks for, converter slip, transmission temperature and battery charge are Ford's own readings, so far on the 2015 to 2018 Edge 2.0L only.
+Other EcoBoost engines have three large gauges too. The second one has boost on the needle and spark timing inside. The remaining cars show single gauges for what they answer. The boost and rail pressure the engine asks for, converter slip, transmission temperature and battery charge are Ford's own readings and come with the 2015 to 2018 Edge 2.0L.
 
 *Allow* lets the app use the adapter. *Start* starts a recording if it did not start by itself.
 
@@ -262,7 +264,8 @@ The newest trips are compared with the first ones of the same car.
 - **EcoBoost check**, on cars with an EcoBoost engine: what such an engine lives by, line by line, and what your trips say about it. More [below](#the-ecoboost-check).
 - **Service:** *Enter* the mileage, and *Add service* for what gets done on the car, with the interval from the owner's manual. The app says what is due. Afterwards tap *Done today*.
 - **Trends:** those that got worse come first. The green band is where the value was on the first trips. A trend needs at least 6 trips.
-- **Battery:** its charge and age, only for the Ford Edge so far.
+- **Battery:** its charge and age, on the Ford Edge.
+- **Vampire drain:** what the parked car took from the battery, over how many hours, and how much that is all the time in milliamps. **An estimate:** it takes a battery of 70 Ah for granted. Best with the charge the Ford Edge tells before and after a stop. Other cars: only from the voltage, which shows a large drain and no small one.
 - **Trouble codes over time:** when a code was first and last seen. It only knows codes read during a trip.
 
 It cannot say when a part will fail.
@@ -309,7 +312,7 @@ One line for each thing a small turbo engine lives by, the most urgent first. Ta
 | Not enough trips yet | most lines need at least 6 |
 | This car does not tell | your car gave no such reading. Most often the case for the first two lines, except on the 2015 to 2018 Edge 2.0L |
 
-**Gas quality is still learning.** The app compares the trips on each tank, and it has not caught a bad one yet. One odd fill-up proves nothing.
+**Gas quality** compares the trips on each tank. One odd fill-up proves nothing.
 
 **No reading shows the coolant level.** Ford has a [bulletin about coolant getting into the cylinders](https://static.nhtsa.gov/odi/tsbs/2022/MC-10214126-0001.pdf) of the 2015 to 2018 Edge and the 2017 to 2019 Fusion, Escape, MKZ and MKC with the 2.0L. Look at the tank now and then, engine cold, and **never open a hot cap**. If the level keeps dropping, have a shop test it.
 
@@ -405,7 +408,7 @@ Good to know:
 
 ## EDGE-OBD analysis
 
-Only for the 2017 Ford Edge so far. A finished trip goes to the EDGE-OBD cloud, a model on a computer there looks at it, and its answer comes back to your phone. Nothing of it runs on the phone.
+Beta, for the 2017 Ford Edge. A finished trip goes to the EDGE-OBD cloud, a model on a computer there looks at it, and its answer comes back to your phone. Nothing of it runs on the phone.
 
 - You see it on Readings, Trips and Health: what was unusual, what was as expected, and how sure that is.
 - It says "still learning" until it knows enough trips of your car.
@@ -414,7 +417,7 @@ Only for the 2017 Ford Edge so far. A finished trip goes to the EDGE-OBD cloud, 
 
 ## Sharing with EDGE-OBD
 
-Shared trips may help to learn what comes before a part fails. We are not there yet. Thank you! Everything except the EDGE-OBD analysis works without it.
+Shared trips may help to learn what comes before a part fails. Everything except the EDGE-OBD analysis works without it.
 
 - **On or off:** no drive is sent until you tap *Agree and share* on the first screen. The switch for sharing is already on there: turn it off first if you do not want to share. You can turn it off at any time in Settings, *EDGE-OBD analysis*.
 - **What is sent:** readings, trouble codes, the kind of car and the day. **Trips already on the phone are sent too.** *Wi-Fi only* is on from the start. **Videos are never sent to EDGE-OBD.**

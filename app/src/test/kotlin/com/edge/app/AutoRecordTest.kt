@@ -89,7 +89,7 @@ class AutoRecordTest {
         assertFalse("the phone may sleep", awake())
         assertFalse(Runner.live.value.running)
         assertFalse("the service stays", shadowOf(it).isStoppedBySelf)
-        assertEquals("Parked. Records by itself when the car drives.", statusText(Runner.live.value, false, AdapterStatus.READY))
+        assertEquals("Car off, in standby. Records when it drives.", statusText(Runner.live.value, false, AdapterStatus.READY))
 
         context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
         shadowOf(Looper.getMainLooper()).idle()
@@ -146,6 +146,68 @@ class AutoRecordTest {
         later(4)
         it.waits()
         assertTrue("a new look is not cut short by the trip before it", awake() && !Runner.live.value.resting)
+    }
+
+    /** The owner on 2026-12-29: say that the car is off and that it goes into standby, look at the battery now and then, and tell the drain on the next drive. */
+    @Test fun aParkedCarIsToldAndItsBatteryLookedAt() {
+        plugLog(context).let { java.io.File(context.filesDir, "parked.csv").delete() }
+        val folder = TripStore.realFolder(context).apply { mkdirs() }
+        val start = System.currentTimeMillis() - 15 * 3_600_000L
+        val name = "Edge_USB_" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(start)) + "_00000001"
+        val files = listOf(java.io.File(folder, "$name.csv").apply { writeText("t\n") }, java.io.File(folder, "$name.json").apply { writeText("""{"start_utc":${start / 1000.0},"seconds":3600,"battery":{"days":700,"charge":88,"last":90}}""") })
+        val real = ParkedLooks.read
+        var asked = 0
+        ParkedLooks.read = { asked++; 12.6 }
+        try {
+            val it = begin()
+            it.onState(LiveState(Phase.RECORDING, seconds = 1.0))
+            assertEquals(null, Notice.now.value)
+            until("a drive after a long stop tells the drain") { it.onState(LiveState(Phase.RECORDING, seconds = 30.0, charge = 86)); Notice.now.value != null }
+            assertEquals("Parked 14 h: about 4 % of the battery lost (90 % to 86 %). Vampire load about 200 mA. Estimate.", Notice.now.value!!.text)
+            it.onState(LiveState(Phase.WAITING, volts = 14.0))
+            assertTrue("the engine still runs", Notice.now.value !== Notice.CAR_OFF)
+            it.onState(LiveState(Phase.WAITING, volts = 12.9))
+            assertEquals(Notice.CAR_OFF, Notice.now.value)
+            assertEquals(listOf(12.9), plugLog(context).all().map { one -> one.volts })
+            later(2)
+            it.waits()
+            until("rests") { Runner.live.value.resting }
+            assertEquals("the page says it now", null, Notice.now.value)
+            assertEquals("Car off, in standby. Records when it drives.", statusText(Runner.live.value, false, AdapterStatus.READY))
+            val alarms = shadowOf(context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager)
+            assertEquals("one look is planned", 1, alarms.scheduledAlarms.size)
+            java.io.File(context.filesDir, "parked.csv").delete() // The last one was a moment ago.
+            it.looks.look()
+            until("looked") { asked == 1 && plugLog(context).all().size == 1 }
+            assertFalse("no drive, and the phone may sleep on", Runner.live.value.running || awake())
+            assertEquals("and the next one", 1, alarms.scheduledAlarms.size)
+            context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("the car is back", 0, alarms.scheduledAlarms.size)
+            it.looks.look()
+            Thread.sleep(100)
+            assertEquals(1, asked)
+        } finally {
+            ParkedLooks.read = real
+            files.forEach { it.delete() }
+        }
+    }
+
+    @Test fun theDrainIsToldOnceAndNotTooEarly() {
+        val hour = 3_600_000L
+        fun state(seconds: Double, charge: Int?) = LiveState(Phase.RECORDING, seconds = seconds, charge = charge)
+        val usual = Arrival(Left(0, 90), 14 * hour, null, emptyList())
+        assertEquals(null, usual.look(state(30.0, null)))
+        assertEquals(4.0, usual.look(state(40.0, 86))!!.lost!!, 0.0)
+        assertEquals("once", null, usual.look(state(41.0, 86)))
+        val kept = Arrival(Left(0, 90), 14 * hour, 90, emptyList())
+        assertEquals("what the last drive told is no news", null, kept.look(state(30.0, 90)))
+        assertEquals(86, kept.look(state(40.0, 86))!!.after)
+        assertEquals("a short stop", null, Arrival(Left(0, 90), hour / 2, null, emptyList()).look(state(900.0, 80)))
+        assertEquals("the first drive of all", null, Arrival(null, hour, null, emptyList()).look(state(900.0, 80)))
+        val silent = Arrival(Left(0, 90), 14 * hour, null, emptyList())
+        assertEquals(null, silent.look(state(300.0, null)))
+        assertEquals(null, silent.look(state(601.0, null))!!.lost)
     }
 
     @Test fun withoutTheAdapterInReachItLooksOnlyForAShortTime() {
@@ -244,6 +306,7 @@ class AutoRecordTest {
     @Test fun anAdapterThatComesAndGoesDoesNotKeepThePhoneAwake() {
         val it = begin()
         for (minute in 1..11) {
+            if (Runner.live.value.resting) break // The engine has ended, so it tells nothing any more.
             it.onState(LiveState(if (minute % 2 == 0) Phase.NO_ADAPTER else Phase.WAITING))
             later(1)
         }

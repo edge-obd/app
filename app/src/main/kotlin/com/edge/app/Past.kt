@@ -1,7 +1,7 @@
 package com.edge.app
 
-/** A short stretch of the drive on a ring: how hard engine and transmission worked (0 to 100), how warm everything was (0 cold, 1 working temperature), what was missed, the battery. */
-data class RingPart(val load: Double? = null, val warmth: Double? = null, val misses: Int = 0, val volts: Double? = null, val voltsLow: Boolean = false)
+/** A short stretch of the drive on a ring: how hard engine and transmission worked (0 to 100), how warm everything was (0 cold, 1 working temperature), what was missed and whether that was many in one cylinder, the battery. */
+data class RingPart(val load: Double? = null, val warmth: Double? = null, val misses: Int = 0, val volts: Double? = null, val voltsLow: Boolean = false, val gathered: Boolean = false)
 
 /**
  * The last [seconds] in [PARTS] equal parts, for the rings of the small dials. Oldest first. It fills up from the beginning of the trip, and once it
@@ -16,11 +16,12 @@ internal class Past(seconds: Double = SECONDS) {
     private var volts = Mean()
     private var warmth: Double? = null
     private var misses = 0
+    private var gathered = false
     private var low = false
     private var heard = false
     private var counted: Double? = null
 
-    fun add(now: Double, load: Double?, warmth: Double?, missesSoFar: Double?, volts: Double?, voltsLow: Boolean): List<RingPart?> {
+    fun add(now: Double, load: Double?, warmth: Double?, missesSoFar: Double?, volts: Double?, voltsLow: Boolean, missesGather: Boolean = false): List<RingPart?> {
         val start = began ?: now.also { began = it }
         val at = ((now - start) / step).toLong().coerceAtLeast(part)
         if (at > part) {
@@ -40,10 +41,13 @@ internal class Past(seconds: Double = SECONDS) {
             counted?.let { misses += (if (missesSoFar < it) missesSoFar else missesSoFar - it).toInt() }
             counted = missesSoFar
         }
+        // The cylinder is told a moment after the total, so the part before may be the one they belong to.
+        if (missesGather && !gathered && misses == 0) done.lastOrNull()?.takeIf { it.misses > 0 }?.let { done[done.lastIndex] = it.copy(gathered = true) }
+        gathered = missesGather
         return done + moment()
     }
 
-    private fun moment() = if (heard) RingPart(loads.value, warmth, misses, volts.value, low) else null
+    private fun moment() = if (heard) RingPart(loads.value, warmth, misses, volts.value, low, gathered && misses > 0) else null
 
     private fun close() {
         done.addLast(moment())

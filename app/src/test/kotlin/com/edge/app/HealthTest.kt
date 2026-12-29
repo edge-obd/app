@@ -4,6 +4,8 @@ import com.edge.core.Cars
 import com.edge.core.TroubleCodes
 import java.io.File
 import java.util.Locale
+import com.edge.core.PlugReading
+import com.edge.core.drainText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,13 +76,17 @@ class HealthTest {
         val hour = 3_600_000L
         fun trip(n: Int, startHour: Double, charge: Int?, last: Int? = null) =
             TripSummary("Edge_USB_2026120${n}T080000Z_0000000$n", NOW + (startHour * hour).toLong(), 5.0, null, emptyMap(), null, com.edge.core.BatteryWatch(700, charge, last), seconds = 1800.0)
-        fun said(vararg trips: TripSummary) = parkedOf(trips.toList())?.let(::parkedText)
-        assertEquals("Last stop, 24 h: 90 % before, 86 % after. About 4.0 % lost per day.", said(trip(1, 0.0, 84, last = 90), trip(2, 24.5, 86)))
-        assertEquals("the charge at the start when the end was not read", "Last stop, 2 h: 90 % before, 90 % after. Nothing lost.", said(trip(1, 0.0, 90), trip(2, 2.5, 90)))
-        assertEquals("Last stop, 14 h: 84 % before, 90 % after. No loss seen. The car counts anew after a rest, so more is no gain.", said(trip(1, 0.0, 84), trip(2, 14.5, 90)))
-        assertEquals("the short one tells nothing, so the one before it", "Last stop, 5 h: 88 % before, 85 % after. 3 % lost.", said(trip(1, 0.0, 88), trip(2, 5.5, 85), trip(3, 6.2, 84)))
+        fun said(vararg trips: TripSummary, plug: List<PlugReading> = emptyList()) = parkedOf(trips.toList(), plug)?.let(::drainText)
+        assertEquals("Parked 24 h: about 4 % of the battery lost (90 % to 86 %). Vampire load about 120 mA. Estimate.", said(trip(1, 0.0, 84, last = 90), trip(2, 24.5, 86)))
+        assertEquals("the charge at the start when the end was not read", "Parked 2 h: less than 1 % of the battery lost (90 % to 90 %).", said(trip(1, 0.0, 90), trip(2, 2.5, 90)))
+        assertEquals("Parked 14 h: no loss seen (84 % to 90 %). The car counts anew after a rest.", said(trip(1, 0.0, 84), trip(2, 14.5, 90)))
+        assertEquals("the short one tells nothing, so the one before it", "Parked 5 h: about 3 % of the battery lost (88 % to 85 %). Vampire load about 420 mA. Estimate.", said(trip(1, 0.0, 88), trip(2, 5.5, 85), trip(3, 6.2, 84)))
         assertNull(said(trip(1, 0.0, null), trip(2, 9.0, 90)))
         assertNull(said(trip(1, 0.0, 90)))
+        val plug = listOf(.6 to 12.9, 4.0 to 12.7, 9.0 to 12.5, 26.0 to 12.8, 27.0 to 12.7).map { (hours, volts) -> PlugReading(NOW + (hours * hour).toLong(), volts) }
+        assertEquals("a car that does not tell its charge", "Parked 9 h: about 45 % of the battery lost. Vampire load about 3500 mA. Estimate.", said(trip(1, 0.0, null), trip(2, 9.5, null), plug = plug))
+        assertEquals("the stop that goes on", listOf(12.8, 12.7), standingOf(listOf(trip(1, 0.0, null), trip(2, 9.5, null)), plug).map { it.volts })
+        assertEquals(listOf(12.9, 12.7, 12.5), standingOf(listOf(trip(1, 0.0, null), trip(2, 9.5, null)), plug.take(4)).map { it.volts })
         assertEquals(88, batteryOf(temp.newFile().apply { writeText("""{"battery":{"t":21.5,"days":700,"charge":79,"lastT":900,"last":88}}""") })?.lastPercent)
     }
 

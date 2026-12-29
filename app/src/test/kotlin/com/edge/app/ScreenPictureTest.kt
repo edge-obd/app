@@ -129,12 +129,36 @@ class ScreenPictureTest {
             misfireLevels = List(4) { Level.NONE }, past = List(90) { i -> RingPart(listOf(0.0, 4.0, 5.0, 6.0, 9.0, 14.0, 22.0, 35.0, 60.0, 95.0)[i / 4 % 10], (i / 25.0).coerceAtMost(1.0), if (i % 20 == 7) 3 else 0, 14.1) },
         )
         val live = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING, seconds = 754.0), drive = few, receivedAt = android.os.SystemClock.elapsedRealtime())
-        val drawn = listOf("turned-left" to false, "turned-right" to true, "turned-upright" to null).map { (name, right) ->
-            page(name, if (right == null) "w360dp-h752dp-xhdpi" else "w752dp-h360dp-land-xhdpi") {
-                androidx.compose.runtime.CompositionLocalProvider(LocalTurn provides right) { Pages(live, live, false, false, AdapterStatus.READY, LocalContext.current as MainActivity) }
+        val drawn = listOf("turned-left" to 1, "turned-right" to 3, "turned-upright" to 0, "turned-over" to 2).map { (name, turn) ->
+            page(name, if (turn % 2 == 0) "w360dp-h752dp-xhdpi" else "w752dp-h360dp-land-xhdpi") {
+                androidx.compose.runtime.CompositionLocalProvider(LocalTurn provides turn) { Pages(live, live, false, false, AdapterStatus.READY, LocalContext.current as MainActivity) }
             }.also { assertTrue("$name $said", listOf("Load", "Misfires", "14", "Battery", "Settings").all { one -> said.keys.any { one in it } }) }
         }
         assertFalse("the same either way", drawn[0].sameAs(drawn[1]))
+        assertFalse("the same upside down", drawn[2].sameAs(drawn[3]))
+    }
+
+    /** What the stop took from the battery, and that the car is off, over the Drive page both ways round. SIMULATED. */
+    @Test fun newsOverTheDrivePage() {
+        val drive = DriveView(coolant = Reading(64.0), trans = Reading(41.0), oil = Reading(58.0, unproven = true), warmth = .4, engineRunning = true, volts = 14.2, charge = 86, load = 12.0)
+        val live = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING, seconds = 24.0), drive = drive, receivedAt = android.os.SystemClock.elapsedRealtime())
+        val drain = newsOf(com.edge.core.drainOf(0, 14 * 3_600_000L, 90, 86, emptyList())!!)
+        try {
+            for ((name, news) in listOf("news-drain" to drain, "news-off" to Notice.CAR_OFF)) for ((way, size) in listOf("upright" to "w360dp-h752dp-xhdpi", "sideways" to "w752dp-h360dp-land-xhdpi", "turned" to "w752dp-h360dp-land-xhdpi")) {
+                Notice.say(news)
+                page("$name-$way", size) { CompositionLocalProvider(LocalTurn provides (if (way == "turned") 3 else if (way == "upright") 0 else 1)) { Pages(live, live, false, false, AdapterStatus.READY, LocalContext.current as MainActivity) } }
+                assertTrue("$name $said", said.keys.any { news.title in it } && said.keys.any { news.text in it })
+            }
+        } finally {
+            Notice.clear()
+        }
+    }
+
+    /** The battery of the parked car on Health, with the demo's made-up values. */
+    @Test fun vampireDrain() {
+        val now = 1_800_000_000_000
+        page("health-drain", "w360dp-h760dp-xhdpi") { Page { BatteryCard(demoTrips(Cars.EDGE, now), demoPlug(now)) } }
+        assertTrue("$said", said.keys.any { "Vampire drain" in it } && said.keys.any { "At the plug with the car off: 12.9 V, then 12.5 V 14 h later. 15 readings." in it } && said.keys.any { "(82 % to 77 %)" in it })
     }
 
     /** One line at the end of Trips, and what is behind it. */

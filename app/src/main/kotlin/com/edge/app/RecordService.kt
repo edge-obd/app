@@ -24,6 +24,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.edge.core.LiveState
 import com.edge.core.Phase
+import com.edge.core.PlugReading
+import com.edge.core.RESTING_BELOW
 
 /** Keeps the real recording going with the screen off. The demo never runs here. */
 class RecordService : Service() {
@@ -38,6 +40,7 @@ class RecordService : Service() {
     private var destroyed = false
     private val settings by lazy { AppSettings(this) }
     internal lateinit var wakeups: Wakeups
+    internal lateinit var looks: ParkedLooks
     private var resting = false // Main thread only, as the wakeups are.
     @Volatile private var woken = false // By [wakeups], and no trip since.
     @Volatile private var driven = false // A trip ended since [watch] began, and no new one started.
@@ -52,6 +55,8 @@ class RecordService : Service() {
     /** A Bluetooth adapter stays in the car, and asking for the voltage keeps it awake. A parked car must not feed that for hours. */
     private val letGo = Runnable { if (!settings.autoRecord && Adapters.overBluetooth(this)) stopReal() }
     private var idle = false // Engine thread only.
+    @Volatile private var arrival: Arrival? = null // What the stop before this drive took.
+    private var carOff = false // Engine thread only. The car was seen off after a drive.
 
     private val detached = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -69,6 +74,7 @@ class RecordService : Service() {
             // Whoever looks at the demo has the phone in the hand. That is no car.
             if (!sure && Runner.live.value.let { it.running && it.demo }) wakeups.on() else watch(woken = !sure)
         }
+        looks = ParkedLooks(this) { reading -> main.post { if (resting && !destroyed) notifications().notify(NOTIFICATION, notification(STANDBY, parkedNote(reading))) } }
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Edgetastic:recording")
         wakeLock.setReferenceCounted(false)
@@ -127,6 +133,7 @@ class RecordService : Service() {
             driven = false
             waitingSince = null
             idle = false
+            carOff = false
             holdAwake(true) // The phone was asleep a moment ago.
         }
         Runner.start(
@@ -145,6 +152,7 @@ class RecordService : Service() {
     private fun endRest() {
         resting = false
         wakeups.off()
+        looks.off()
         Runner.rest(false)
     }
 
@@ -172,7 +180,12 @@ class RecordService : Service() {
             driven = true
             idle = false
             main.removeCallbacks(letGo)
-            if (before != Phase.RECORDING && settings.autoRecord) lightUp()
+            if (before != Phase.RECORDING) {
+                if (settings.autoRecord) lightUp()
+                carOff = false
+                arrive(state)
+            }
+            arrival?.look(state)?.let { Notice.say(newsOf(it)) }
         } else if (!idle) {
             idle = true
             main.postDelayed(letGo, GIVE_UP_MS)
@@ -188,7 +201,13 @@ class RecordService : Service() {
                 UploadJob.schedule(this)
             }
         }
-        val (title, text) = notificationText(state)
+        // After a drive the voltage falls once the engine and its generator stand still. The adapter alone tells it.
+        if (state.phase == Phase.WAITING && driven && !carOff && state.volts?.let { it < RESTING_BELOW } == true) {
+            carOff = true
+            plugLog(this).add(PlugReading(System.currentTimeMillis(), state.volts!!))
+            if (settings.autoRecord) Notice.say(Notice.CAR_OFF)
+        }
+        val (title, text) = if (carOff && settings.autoRecord && state.phase == Phase.WAITING) Notice.CAR_OFF.title to "Going into standby." else notificationText(state)
         main.post {
             if (shown != title + text && realRunning()) {
                 shown = title + text
@@ -196,6 +215,15 @@ class RecordService : Service() {
                 notifications().notify(NOTIFICATION, notification(title, text))
             }
         }
+    }
+
+    /** A drive begins: looks up when the last one ended and what the battery had then. */
+    private fun arrive(state: LiveState) {
+        Notice.clear()
+        arrival = null
+        val now = System.currentTimeMillis()
+        val known = state.charge
+        Thread({ arrival = Arrival(leftOf(TripStore(TripStore.realFolder(this)), now), now, known, plugLog(this).all()) }, "edge-arrival").start()
     }
 
     /** The car drives: the gauges come up by themselves, see [MainActivity]. */
@@ -239,7 +267,9 @@ class RecordService : Service() {
             opener = AdapterOpener(this)
             Runner.rest(true)
             wakeups.on()
-            notifications().notify(NOTIFICATION, notification("Parked", "Records by itself when the car drives."))
+            looks.on()
+            Notice.clear(Notice.CAR_OFF) // The Drive page says it now.
+            notifications().notify(NOTIFICATION, notification(STANDBY, parkedNote(null)))
             return
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -248,6 +278,8 @@ class RecordService : Service() {
 
     override fun onDestroy() {
         wakeups.off()
+        looks.off()
+        Notice.clear()
         Runner.rest(false)
         stopReal()
         opener.end()
@@ -283,7 +315,8 @@ class RecordService : Service() {
         private const val TAG = "EdgeService"
         private const val CHANNEL = "recording"
         private const val NOTIFICATION = 1
-        private val STOPS = setOf("Recording", "Parked") // Here the button ends it for good. Else the phone goes to sleep and wakes with the car.
+        internal const val STANDBY = "Car off, in standby"
+        private val STOPS = setOf("Recording", STANDBY) // Here the button ends it for good. Else the phone goes to sleep and wakes with the car.
         private const val WAIT_AWAKE_MS = 30 * 60_000L
         private const val GIVE_UP_MS = 10 * 60_000L // No adapter for this long: nothing left to do.
         private const val AFTER_TRIP_MS = 2 * 60_000L

@@ -102,7 +102,7 @@ private val railFollows = { it: Float -> EASY.copy(rail = Reading(go(it, 4500.0,
 private fun misses(part: Float, second: Int): DriveView {
     val counts = listOf(1, second, 0, 2)
     return EASY.copy(
-        misfires = Reading(counts.sum().toDouble()), misfiresBy = counts, misfireLevels = counts.map { levelOf(it.toDouble(), 14.0, 19.0) },
+        misfires = Reading(counts.sum().toDouble()), misfiresBy = counts, misfireLevels = counts.map { levelOf(it.toDouble(), MisfireRate.GATHERED.toDouble(), 19.0) },
         past = ring(20 + (part * 40).toInt(), misses = { if (second > 3 && it > 24 && it % 5 == 0) 3 else 0 }),
     )
 }
@@ -140,11 +140,11 @@ internal val TOUR = listOf(
         Slide("Running hot: look here first", hotter) { "Stop, engine off, let it cool. Never open it hot.\n" + first("Coolant level with the engine cold", "Leaks, hoses, water pump", "Fans and thermostat") + "\nNo reading shows the coolant level." },
     )),
     Stop("Boost", TURBO, boostShort, listOf(
-        Slide("Did the boost arrive?", boostArrives) { "Needle and bottom number: the boost you actually have.\nWhite line across the scale: the boost the engine requests right now.\nSmall chrome pointer at the rim: the most on this drive." },
+        Slide("Did the boost arrive?", boostArrives) { "Needle and bottom number: the boost you actually have.\nChrome pointer at the rim: the boost the engine requests right now.\nWhite line across the scale: the most on this drive." },
         Slide("Where the numbers come from", boostArrives) { "Read from the car: the pressure at the turbo, the pressure it asks for, and the air outside.\nCalculated: the outside air is taken off. So zero means no boost." },
-        Slide("What is normal", boostArrives) { "Close to zero while you cruise. In a hard pull the white line, what is requested, jumps ahead. The needle, what you actually have, runs after it. That takes a moment, because the turbo has to spin up first." },
-        Slide("The needle stays short", boostShort) { "The white line shows what is requested, the needle what you actually have. Here the needle never gets to the line: air is missing. You may feel less power or hear a hiss." },
-        Slide("Its levels", boostShort) { "No yellow and no red: we found no limit for the boost of this engine. Compare the needle with the white line instead: actual with requested. Reaching the line is good. Staying well below it for a whole pull is a reason to look." },
+        Slide("What is normal", boostArrives) { "Close to zero while you cruise. In a hard pull the chrome pointer, what is requested, jumps ahead. The needle, what you actually have, runs after it. That takes a moment, because the turbo has to spin up first." },
+        Slide("The needle stays short", boostShort) { "The chrome pointer shows what is requested, the needle what you actually have. Here the needle never gets there: air is missing. You may feel less power or hear a hiss." },
+        Slide("Its levels", boostShort) { "No yellow and no red: we found no limit for the boost of this engine. Compare the needle with the chrome pointer instead: actual with requested. Reaching it is good. Staying well below it for a whole pull is a reason to look." },
         Slide("Why an EcoBoost needs it", boostArrives) { "A small engine makes its power with the turbo. When boost goes missing, the engine feels weak long before anything breaks. The dash has no gauge for it." },
         Slide("Boost missing: look here first", boostShort) { first("Charge pipes and clamps: loose, split, oily", "Wastegate: its rod, clip and hoses", "Air filter", "Last the turbo itself") },
     )),
@@ -168,8 +168,8 @@ internal val TOUR = listOf(
     Stop("Misfires", Sight.Small(1, false), oneMisses, listOf(
         Slide("Every cylinder counted", oneMisses) { "One bar for each cylinder: the more lines, the more misfires. Empty means it missed nothing.\nLarge number: all misfires of this drive. It appears with the first one.\nRing: when they happened, over the last half hour." },
         Slide("Where the numbers come from", fewMisses) { "Read from the car: its engine computer feels each cylinder that does not push, and counts.\nCalculated: how many of them fell into the last 1000 turns of the engine. The colors go by that, not by the total." },
-        Slide("What is normal", fewMisses) { "None, or a few spread over all cylinders. One misfire shows a few gray lines, ten show clearly more. As long as nothing was missed, the bars are empty and the ring shows small dots." },
-        Slide("Its levels", oneMisses) { "For one cylinder, in 1000 turns of the engine:\nGray: below 14.\nYellow: from 14, close to where the car turns on its check engine light.\nRed: from 19, past it. Our test car gives this limit itself. For other cars it is assumed." },
+        Slide("What is normal", fewMisses) { "None, or a few spread over all cylinders. Those are light gray, in the bars and on the ring. As long as nothing was missed, the bars are empty and the ring shows small dots." },
+        Slide("Its levels", oneMisses) { "For one cylinder, in 1000 turns of the engine:\nLight gray: 1 or 2. They are far apart, and the car accepts them.\nYellow: from 3. They gather, long before the check engine light.\nRed: from 19, where the car turns that light on. Our test car gives this limit itself. For other cars it is assumed." },
         Slide("Why an EcoBoost needs it", oneMisses) { "Boost is hard on plugs and coils. On some 1.5L and 2.0L engines coolant can leak into a cylinder. The app cannot see that leak, but the same cylinder missing again and again is a reason to look." },
         Slide("One stands out: look here first", oneMisses) { first("Coolant level with the engine cold", "Plug and coil of that cylinder", "Swap the coil with a neighbor: do the misfires move along?", "The injector") },
     )),
@@ -179,7 +179,7 @@ internal val TOUR = listOf(
         Slide("What is normal", charges) { "Mostly 13 to 14.5 volts while the engine runs. The car lowers it on purpose at times, so a short dip means nothing." },
         Slide("Its levels", notCharged) { "With the engine running:\nBlue ring: ${limits.voltsLow.toInt()} volts and more.\nYellow: below ${limits.voltsLow.toInt()} volts.\nRed: below ${limits.voltsBad.toInt()} volts.\nIt waits 20 seconds first, and ends as soon as the voltage is back." },
         Slide("Not charging: look here first", notCharged) { "The car runs on its battery alone. Drive to a safe place, the engine may stop.\n" + first("The belt", "Battery cables and grounds", "The alternator") },
-        Slide("What it cannot tell", charges) { "It cannot say how long a battery will last, or what drains a parked car. The Health page tells how much charge was lost while the car was parked." },
+        Slide("What it cannot tell", charges) { "It cannot say how long a battery will last, or what drains a parked car. The Health page tells how much was lost while the car was parked, and so does the start of the next drive." },
     )),
     Stop("Load", Sight.Small(2, true), works, listOf(
         Slide("How hard is it working?", works) { "Number: the total load of engine, transmission, turbo and alternator together, from 0 to 100 percent. 100 is about the most our test engine ever gave." },

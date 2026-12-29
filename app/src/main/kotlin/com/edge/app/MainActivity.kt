@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity(), Actions {
         val dark = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
         fullScreen()
+        // The page spins its gauges itself: [Glass]. Android's own turn of the whole picture would lie over that.
+        window.attributes = window.attributes.apply { rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT }
         val events = IntentFilter(UsbAccess.ACTION_PERMISSION).apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED); addAction(BluetoothAdapter.ACTION_STATE_CHANGED) }
         ContextCompat.registerReceiver(this, usbEvents, events, ContextCompat.RECEIVER_NOT_EXPORTED)
         asked = savedInstanceState?.getString(ASKED)

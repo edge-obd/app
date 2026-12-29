@@ -6,6 +6,9 @@ package com.edge.app
  * MEASURED: the owner's Edge gives its own limit in its self-tests (monitor A1 to A5, test 81): 0.94 % of the firings, the same on three days
  * of December 2026. The rule behind it looks at 1000 turns of the engine at a time. On four cylinders those are 2000 firings, so 19 misfires.
  * ASSUMED for the other cars: the same share.
+ *
+ * Yellow is the owner's wish of 2026-12-29: a few that are far apart are normal, those that gather are not. MEASURED on 22 drives of the Edge, 412,000 turns:
+ * 56 misfires, most of them alone. One cylinder never had more than 3 within 1000 turns, and those 3 only once.
  */
 internal class MisfireRate(private val cylinders: Int, private val stays: Double = STAYS) {
     private val seen = List(cylinders) { ArrayDeque<Pair<Double, Double>>() } // Turns of the engine and the count from then on.
@@ -23,7 +26,7 @@ internal class MisfireRate(private val cylinders: Int, private val stays: Double
         return List(cylinders) { i ->
             val recent = recent(seen[i], counts.getOrNull(i))
             if (recent >= limit) overAt[i] = now
-            if (recent >= limit * CAUTION) watchAt[i] = now
+            if (recent >= GATHERED) watchAt[i] = now
             if (lately(overAt[i], now)) Level.OVER else if (lately(watchAt[i], now)) Level.WATCH else Level.NONE
         }
     }
@@ -45,8 +48,8 @@ internal class MisfireRate(private val cylinders: Int, private val stays: Double
         private const val TURNS = 1000.0
         private const val LAMP = .0094
 
-        /** Yellow a bit below the limit: 14 instead of 19 on four cylinders. */
-        private const val CAUTION = .74
+        /** So many of one cylinder within [TURNS] are no longer chance. */
+        const val GATHERED = 3
 
         /** A burst of misfires is over in a moment, and nobody looks at the phone just then. */
         const val STAYS = 300.0

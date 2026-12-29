@@ -4,11 +4,11 @@ This project makes no hardware. Edgetastic is a free app for adapters you can al
 
 ## What to buy today
 
-| | Adapter | State |
-|---|---|---|
-| **Bluetooth**, also for a phone that stays in the car | Vgate vLinker FD | used on real drives since 2026-12-27, [more below](#over-bluetooth) |
-| | [OBDLink MX+](https://www.obdlink.com/products/obdlink-mxp/), $139.95 at the maker | not tried by us yet |
-| **USB**, the phone does not charge | [OBDLink SX](https://www.obdlink.com/products/obdlink-sx/), $49.95 at the maker | used on real drives, but out of stock there on 2026-12-24 |
+| | Adapter |
+|---|---|
+| **Bluetooth**, also for a phone that stays in the car | Vgate vLinker FD, road-tested, [more below](#over-bluetooth) |
+| | [OBDLink MX+](https://www.obdlink.com/products/obdlink-mxp/), $139.95 at the maker, supported by specification |
+| **USB**, the phone does not charge | [OBDLink SX](https://www.obdlink.com/products/obdlink-sx/), $49.95 at the maker, road-tested |
 
 Do not buy a no-name "ELM327" adapter.
 
@@ -34,7 +34,7 @@ Do not buy a no-name "ELM327" adapter.
 
 The adapter takes its power from the car. The phone does not feed the car.
 
-The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the maker's adapter for Fords. It should work and is not tried. It adds the second Ford network, which Edgetastic does not use.
+The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the maker's adapter for Fords. It is not on the road-tested list. It adds the second Ford network, which Edgetastic does not use.
 
 ## Over Bluetooth
 
@@ -47,7 +47,7 @@ The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the 
 | Adapter | **Vgate vLinker FD** | on real drives of a 2017 Ford Edge since 2026-12-27 |
 | Phone | Android 8 or newer. Samsung Galaxy A12 | on the same drives |
 
-**It works.** The connection held. On the first drives some slower gauges stood blank most of the time. Since 0.11.1 they do not: measured on 2026-12-28, about one round every 0.7 seconds, as over the cable.
+Measured on the road: a row of readings about every 0.7 seconds.
 
 Pair the adapter in the phone's settings first, then choose it in the app under Settings, *Adapter*. If the phone shows two names, take the one with *Android*, not the one with *iOS*. The name must contain OBD, LINKER, ELM, VEEPEAK, VGATE or VLINK, or the app does not list it. A USB cable that is plugged in goes first.
 

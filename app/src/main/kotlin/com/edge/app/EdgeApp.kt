@@ -32,6 +32,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -175,49 +176,54 @@ internal fun Pages(
     val tour = { touring = true }
     // Only where a finger does it: on the Drive page.
     val swipe: ((Int) -> Unit)? = if (live.scenes > 1 && pager.targetPage == 0) Runner::slide else null
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val sideways = maxWidth > maxHeight
-        val single = inOneRow(Guides.of(shown.car), maxWidth - SIDE, maxHeight)
-        val usual = with(LocalDensity.current) { TABS.roundToPx() }
-        var tabs by rememberSaveable { mutableIntStateOf(usual) }
-        val high = with(LocalDensity.current) { tabs.toDp() }
-        val keep = roomForTabs(Guides.of(shown.car), maxWidth, maxHeight, high)
-        val pages: @Composable (Modifier) -> Unit = { modifier ->
-            HorizontalPager(pager, modifier, userScrollEnabled = !moving, key = { Screen.entries[it] }) { page ->
-                // The page next to this one is already built during a slide. It must not act until it is the one in view.
-                val here by remember(page) { derivedStateOf { pager.settledPage == page } }
-                Box(Modifier.fillMaxSize().then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide) else Modifier)) {
-                    when (Screen.entries[page]) {
-                        Screen.DRIVE -> DriveScreen(shown, stale, adapter, actions, strip = !sideways) { go(Screen.SETTINGS) }
-                        Screen.TRIPS -> TripsScreen(live, here)
-                        Screen.HEALTH -> HealthScreen(live)
-                        Screen.CODES -> CodesScreen(shown, actions, here)
-                        Screen.READINGS -> ReadingsScreen(shown, analysisFor(shown))
-                        Screen.SETTINGS -> SettingsScreen(live, adapter, actions)
+    val glass = remember { Glass() }
+    LaunchedEffect(glass.turns) { if (glass.turns > 0) glass.spin() }
+    LaunchedEffect(pager.settledPage) { if (pager.settledPage != 0) glass.forget() }
+    CompositionLocalProvider(LocalTurn provides phoneTurn(), LocalGlass provides glass) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val sideways = maxWidth > maxHeight
+            val single = inOneRow(Guides.of(shown.car), maxWidth - SIDE, maxHeight)
+            val usual = with(LocalDensity.current) { TABS.roundToPx() }
+            var tabs by rememberSaveable { mutableIntStateOf(usual) }
+            val high = with(LocalDensity.current) { tabs.toDp() }
+            val keep = roomForTabs(Guides.of(shown.car), maxWidth, maxHeight, high)
+            val pages: @Composable (Modifier) -> Unit = { modifier ->
+                HorizontalPager(pager, modifier, userScrollEnabled = !moving, key = { Screen.entries[it] }) { page ->
+                    // The page next to this one is already built during a slide. It must not act until it is the one in view.
+                    val here by remember(page) { derivedStateOf { pager.settledPage == page } }
+                    Box(Modifier.fillMaxSize().then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide) else Modifier)) {
+                        when (Screen.entries[page]) {
+                            Screen.DRIVE -> DriveScreen(shown, stale, adapter, actions, strip = !sideways) { go(Screen.SETTINGS) }
+                            Screen.TRIPS -> TripsScreen(live, here)
+                            Screen.HEALTH -> HealthScreen(live)
+                            Screen.CODES -> CodesScreen(shown, actions, here)
+                            Screen.READINGS -> ReadingsScreen(shown, analysisFor(shown))
+                            Screen.SETTINGS -> SettingsScreen(live, adapter, actions)
+                        }
                     }
                 }
             }
-        }
-        if (!sideways) Column(Modifier.fillMaxSize()) {
-            if (live.demo) SimulatedBanner(false, sceneOf(live), tour, swipe)
-            pages(Modifier.weight(1f).fillMaxWidth())
-            if (!moving) Box(Modifier.onSizeChanged { tabs = it.height }) { BottomTabs(pager, go) }
-            // At each stop the names come back. Their room is kept, or the dials would jump each time.
-            else if (keep) Spacer(Modifier.height(high))
-        } else Row(Modifier.fillMaxSize()) {
-            // What is below the dials upright stays at the lower end of the phone: to the right, or to the left when its top is on the right.
-            val before = topToTheRight()
-            val strip = @Composable {
-                // The strip stands still while the pages slide.
-                Column(Modifier.width(SIDE).fillMaxHeight()) {
-                    if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe)
-                    if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f), !single) { go(Screen.SETTINGS) } else Spacer(Modifier.weight(1f))
-                    if (!moving) SideTabs(Screen.entries[pager.targetPage], go)
+            if (!sideways) Column(Modifier.fillMaxSize()) {
+                if (live.demo) SimulatedBanner(false, sceneOf(live), tour, swipe)
+                pages(Modifier.weight(1f).fillMaxWidth())
+                if (!moving) Box(Modifier.onSizeChanged { tabs = it.height }) { BottomTabs(pager, go) }
+                // At each stop the names come back. Their room is kept, or the dials would jump each time.
+                else if (keep) Spacer(Modifier.height(high))
+            } else Row(Modifier.fillMaxSize()) {
+                // What is below the dials upright stays at the lower end of the phone: to the right, or to the left when its top is on the right.
+                val before = topToTheRight()
+                val strip = @Composable {
+                    // The strip stands still while the pages slide.
+                    Column(Modifier.width(SIDE).fillMaxHeight()) {
+                        if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe)
+                        if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f), !single) { go(Screen.SETTINGS) } else Spacer(Modifier.weight(1f))
+                        if (!moving) SideTabs(Screen.entries[pager.targetPage], go)
+                    }
                 }
+                if (before) strip()
+                key("pages") { pages(Modifier.weight(1f).fillMaxHeight()) }
+                if (!before) strip()
             }
-            if (before) strip()
-            key("pages") { pages(Modifier.weight(1f).fillMaxHeight()) }
-            if (!before) strip()
         }
     }
 }

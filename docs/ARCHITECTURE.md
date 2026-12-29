@@ -1,19 +1,19 @@
 # How Edgetastic is put together
 
-**Built** means it is in this code. **Planned** means it is an idea to argue about. SIMULATED means it has only met a made-up car.
+**Built** means it is in this code. **Planned** means it is an idea to argue about. SIMULATED means tested against a made-up car.
 
 ```
  car ── adapter ── link ── core ── app ── trip files ──┬── EDGE-OBD cloud, or your own GitHub or server
                                                        └── Edgetastic Server on your computer
 ```
 
-| Folder | What | State |
-|---|---|---|
-| `core/` | permitted requests, protocol, recorder, study. Plain Kotlin without Android | built |
-| `app/` | links to the adapter, screens, background recording, dashcam, sending | built |
-| `cloud/` | takes cleaned trips into a private folder for each phone | online, new |
-| [`edgetastic-server/`](../edgetastic-server/README.md) | compares drives on your own computer. Never talks to a car | built, basic |
-| [`pi-logger/`](../pi-logger/README.md) | an earlier recorder in Python for the Raspberry Pi | paused, SIMULATED only |
+| Folder | What |
+|---|---|
+| `core/` | permitted requests, protocol, recorder, study. Plain Kotlin without Android |
+| `app/` | links to the adapter, screens, background recording, dashcam, sending |
+| `cloud/` | takes cleaned trips into a private folder for each phone |
+| [`edgetastic-server/`](../edgetastic-server/README.md) | compares drives on your own computer. Never talks to a car |
+| [`pi-logger/`](../pi-logger/README.md) | an earlier recorder in Python for the Raspberry Pi, paused, SIMULATED only |
 
 Two more repositories come later: **cars**, with known failures of each car, and **receiver**, a small server for people who collect their own trips. They are apart so that a mistake in a text can never change what is sent to a car.
 
@@ -45,11 +45,11 @@ The list has to live in the last device that can still say no. On a dongle that 
 
 The core sees an adapter only as `SerialLink` in `Contract.kt`: write bytes, read bytes.
 
-| Link | Where | State |
-|---|---|---|
-| USB, FTDI chip | `UsbLink.kt` | built, used on real drives |
-| Bluetooth, paired in Android first. No Bluetooth LE | `BluetoothLink.kt` | built, used on real drives since 2026-12-27. The cure for gauges that stood blank is confirmed: MEASURED on 2026-12-28, a row every 0.73 s, transmission and boost blank in 2 % of them |
-| Simulated car | `Demo.kt`, `DemoDrive.kt` in the core | built, used by the demo |
+| Link | Where |
+|---|---|
+| USB, FTDI chip | `UsbLink.kt` |
+| Bluetooth, paired in Android first. No Bluetooth LE | `BluetoothLink.kt` |
+| Simulated car | `Demo.kt`, `DemoDrive.kt` in the core |
 
 ## Core: reading and recording
 
@@ -77,7 +77,7 @@ A value and its target are read right after each other, because even a second be
 4. **Change**: more than on the car's own earlier drives.
 5. **Place and meaning**: cooling. Heat leaves the head more slowly: low coolant, weak pump, blocked passage.
 
-These are fixed rules. A learned model looks at shared drives in the cloud, for the 2017 Ford Edge so far, and is still learning. It needs many more drives, best with written-down repairs. No failure date comes out of either.
+These are fixed rules. A learned model, in beta for the 2017 Ford Edge, looks at shared drives in the cloud. No failure date comes out of either.
 
 ## App: screens and service
 
@@ -132,11 +132,11 @@ Edgetastic Server reads the CSV files you add by hand. `trends.py` compares driv
 
 Android comes first. iOS, Windows and Linux are kept possible, not started.
 
-| Device | How it fits | State |
-|---|---|---|
-| Laptop in the car | the core with a small command line program and a serial link | planned |
-| ESP32-S3 dongle in the OBD2 plug | its own firmware with the same list and the same trip files | planned, see [HARDWARE.md](HARDWARE.md) |
-| iPhone | needs another adapter and an app of its own, see [INSTALL.md](INSTALL.md#iphone) | not being worked on |
+| Device | How it fits |
+|---|---|
+| Laptop in the car | the core with a small command line program and a serial link, planned |
+| ESP32-S3 dongle in the OBD2 plug | its own firmware with the same list and the same trip files, planned, see [HARDWARE.md](HARDWARE.md) |
+| iPhone | needs another adapter and an app of its own, see [INSTALL.md](INSTALL.md#iphone) |
 
 What a version for another system could take along:
 
@@ -148,8 +148,6 @@ What a version for another system could take along:
 | Sending | the protocols for the cloud and GitHub are plain Kotlin with one small interface each for the network | write the interface |
 | Screens | Jetpack Compose | Compose Multiplatform covers Windows, Linux and iOS |
 | USB, Bluetooth, background recording, dashcam, key store, share sheet | Android only | written anew for each system |
-
-Nobody has built any part of this on iOS yet.
 
 ## Getting it onto phones
 

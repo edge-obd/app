@@ -1,6 +1,9 @@
 package com.edge.app
 
 import com.edge.core.BatteryWatch
+import com.edge.core.Drain
+import com.edge.core.PlugReading
+import com.edge.core.drainOf
 import com.edge.core.CarProfile
 import com.edge.core.TroubleCodes
 import java.io.File
@@ -141,34 +144,21 @@ fun batteryLines(trips: List<TripSummary>, day: (Long?) -> String): List<String>
         "${day(trip.startMillis)}: $charge, ${trip.battery.days?.let { "$it days in the car" } ?: "age not told"}."
     }
 
-/** What the newest long stop did to the battery. [before] and [after]: percent, as the car counts them. */
-class Parked(val hours: Double, val before: Int, val after: Int) {
-    val lost get() = before - after
-}
+/** When this drive ended. */
+private val TripSummary.endMillis get() = startMillis!! + (seconds * 1000).toLong()
 
-/** Shorter stops say nothing: the car tells whole percents only. */
-private const val STOP_HOURS = 1.0
-
-/** The newest stop of an hour or more with the charge told on both sides of it. */
-fun parkedOf(trips: List<TripSummary>): Parked? {
+/** The newest stop of an hour or more that says what it took from the battery. [plug] are the voltages of the parked car. */
+fun parkedOf(trips: List<TripSummary>, plug: List<PlugReading> = emptyList()): Drain? {
     val told = trips.filter { it.startMillis != null }.sortedBy { it.startMillis }
     return told.zipWithNext().reversed().firstNotNullOfOrNull { (left, back) ->
-        val hours = (back.startMillis!! - left.startMillis!!) / 3_600_000.0 - left.seconds / 3600
-        val before = left.battery?.let { it.lastPercent ?: it.chargePercent }
-        val after = back.battery?.chargePercent
-        if (hours >= STOP_HOURS && before != null && after != null) Parked(hours, before, after) else null
+        drainOf(left.endMillis, back.startMillis!!, left.battery?.let { it.lastPercent ?: it.chargePercent }, back.battery?.chargePercent, plug)?.takeIf { it.lost != null }
     }
 }
 
-fun parkedText(stop: Parked): String {
-    val time = if (stop.hours < 48) "${stop.hours.roundToInt()} h" else "${(stop.hours / 24).roundToInt()} days"
-    val told = "Last stop, $time: ${stop.before} % before, ${stop.after} % after."
-    return told + when {
-        stop.lost >= 1 && stop.hours >= 6 -> " About ${show(stop.lost / stop.hours * 24, 1)} % lost per day."
-        stop.lost >= 1 -> " ${stop.lost} % lost."
-        stop.lost == 0 -> " Nothing lost."
-        else -> " No loss seen. The car counts anew after a rest, so more is no gain."
-    }
+/** The voltages of the newest stop with two of them or more: the one that is still going on, or an earlier one. */
+fun standingOf(trips: List<TripSummary>, plug: List<PlugReading>): List<PlugReading> {
+    val ends = trips.filter { it.startMillis != null }.map { it.endMillis }.sorted()
+    return plug.sortedBy { it.millis }.groupBy { one -> ends.lastOrNull { it <= one.millis } }.values.lastOrNull { it.size > 1 }.orEmpty()
 }
 
 /** What is null is left out. */

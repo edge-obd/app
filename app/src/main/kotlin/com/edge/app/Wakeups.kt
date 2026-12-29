@@ -46,7 +46,8 @@ internal class Wakeups(private val context: Context, private val onWake: (sure: 
     private val radio = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-            if (device != null && isCar(device)) wake("the car's own Bluetooth", true)
+            // Never the adapter itself: the looks at the battery connect to it.
+            if (device != null && device.address != AppSettings(context).bluetooth?.address && isCar(device)) wake("the car's own Bluetooth", true)
         }
     }
 

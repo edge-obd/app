@@ -4,7 +4,7 @@
 
 A Raspberry Pi in place of the phone. It records every drive through the OBDLink SX, shows the readings on a small web page, and sends finished trips when there is internet. It only reads: a fixed list of read requests is all it can send to the car.
 
-**State: an early version, 0.2.0, and paused.** The phone app is the way forward now. This is shared as far as it got, for anybody who wants to go on with it.
+**Version 0.2.0, paused.** Development goes on in the phone app. The code is here for anybody who wants to take it further.
 
 ## What is done
 

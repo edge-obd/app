@@ -1,5 +1,6 @@
 package com.edge.app
 
+import android.view.Surface
 import android.content.Context
 import android.os.PowerManager
 import androidx.compose.foundation.background
@@ -86,7 +87,8 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
     }
     val d = live.drive
     val guide = Guides.of(live.car)
-    val topRight = topToTheRight()
+    val turn = phoneTurn()
+    val topRight = turn == Surface.ROTATION_270
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sideways = !strip || maxWidth > maxHeight
         val single = sideways && inOneRow(guide, if (strip) maxWidth - SIDE else maxWidth, maxHeight)
@@ -96,7 +98,7 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Dials(d, guide, guide.dials, guide.dials.size, APART, Modifier.fillMaxWidth(), 0.dp) }
                 // The same small dials as upright, cut by the lower edge of the screen: the owner's wish of 2026-12-27.
                 Row(Modifier.height(this@BoxWithConstraints.maxHeight * HILLS).fillMaxWidth(), Arrangement.spacedBy(APART)) {
-                    for (one in extras(live).let { (battery, misfires, load) -> listOf(load, misfires, battery) }) EdgeDial(one, Edge.BOTTOM, Modifier.weight(1f).fillMaxHeight())
+                    extras(live).let { (battery, misfires, load) -> listOf(load, misfires, battery) }.forEachIndexed { i, one -> EdgeDial(one, Edge.BOTTOM, Modifier.weight(1f).fillMaxHeight(), i) }
                 }
             } else Dials(d, guide, guide.dials, if (guide.dials.size == 3) 3 else guide.dials.size / 2, 0.dp, Modifier.weight(1f).fillMaxHeight())
             if (strip) Column(Modifier.width(SIDE).fillMaxHeight()) {
@@ -109,11 +111,16 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
             val aside = three && (live.demo || live.running && adapter != AdapterStatus.NEEDS_PERMISSION)
             if (!aside) StatusLine(live, stale, adapter, actions, 18.sp)
             if (live.state.phase != Phase.RECORDING && !live.demo) Hint(adapter, toSettings)
-            if (three) Staggered(live, guide, Modifier.weight(1f).fillMaxWidth(), aside && statusText(live, stale, adapter).length > SHORT) { if (aside) Box(Modifier.padding(top = if (live.demo) 4.dp else 0.dp)) { StatusLine(live, stale, adapter, actions, 14.sp, TextAlign.Center) } }
+            if (three) Staggered(live, guide, Modifier.weight(1f).fillMaxWidth(), turn == Surface.ROTATION_180, aside && statusText(live, stale, adapter).length > SHORT) { if (aside) Box(Modifier.padding(top = if (live.demo) 4.dp else 0.dp)) { StatusLine(live, stale, adapter, actions, 14.sp, TextAlign.Center) } }
             else {
                 Dials(d, guide, guide.dials, 2, 4.dp, Modifier.weight(1f).fillMaxWidth())
                 Extras(live, false)
             }
+        }
+        val news by Notice.now.collectAsStateWithLifecycle()
+        if (!live.demo) news?.let {
+            // Sideways it stands small in the free corner over one of the small dials, so that no large dial loses its number.
+            NewsCard(it, Modifier.align(if (!sideways) Alignment.BottomCenter else if (topRight) Alignment.BottomEnd else Alignment.TopEnd), small = sideways)
         }
     }
 }
@@ -121,39 +128,48 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
 /**
  * Three dials upright: left, right, left, each reaching into the gap beside the one above. So they are a third larger than two to a row.
  * What else there is stands on small dials cut in half by the edge of the screen, in the room they leave free, each warning beside its dial. The owner's wish of 2026-12-25.
+ * With the phone upside down, [over], the last dial is the upper one and all stand on the other side, so that each stays at its place on the glass.
  */
 @Composable
-private fun Staggered(live: Runner.Live, guide: CarGuide, modifier: Modifier, long: Boolean, status: @Composable () -> Unit) = BoxWithConstraints(modifier) {
+private fun Staggered(live: Runner.Live, guide: CarGuide, modifier: Modifier, over: Boolean, long: Boolean, status: @Composable () -> Unit) = BoxWithConstraints(modifier) {
     // Each dial has a pointer that reaches out of it. The page itself keeps a part of its room free, on both sides.
     val left = POINTER
-    val place = remember(maxWidth, maxHeight) { upright(maxWidth.value, maxHeight.value) }
+    // Upside down the upper dial is one whose pointer reaches out at the top.
+    val top = if (over) POINTER else 0.dp
+    val place = remember(maxWidth, maxHeight, top) { upright(maxWidth.value, (maxHeight - top).value) }
     val side = place.side.dp
     val free = maxWidth - left - side // Also where the right dial begins.
     val (battery, misfires, load) = extras(live)
+    fun row(which: Int) = if (over) 2 - which else which
+    fun onLeft(which: Int) = (which % 2 == 0) != over
     CompositionLocalProvider(Bare provides true) {
-        guide.dials.forEachIndexed { i, what -> CarDial(what, live.drive, guide, Modifier.offset(if (i % 2 == 0) left else free, (place.step * i).dp).size(side)) }
+        guide.dials.forEachIndexed { i, what -> CarDial(what, live.drive, guide, Modifier.offset(if (onLeft(i)) left else free, top + (place.step * row(i)).dp).size(side)) }
     }
     // Each stands at the height of the middle of its dial, cut in half by the edge of the screen.
     @Composable
-    fun Beside(which: Int, one: Extra, wide: Boolean = false, above: @Composable () -> Unit) {
-        val right = which % 2 == 0 // Of the dial.
+    fun Beside(which: Int, one: Extra) {
+        val right = onLeft(which) // Of the dial.
+        val above = if (row(which) == 0) status else ({})
         val warning = warningAt(guide.dials[which], live.drive)
         val radius = minOf(free + PAGE_EDGE - FROM_DIAL, side / 2 - FOR_WORDS)
         Box(
-            Modifier.offset(if (right) left + side else 0.dp, (place.step * which).dp).size(free, side)
+            Modifier.offset(if (right) left + side else 0.dp, top + (place.step * row(which)).dp).size(free, side)
                 .padding(start = if (right) FROM_DIAL else 0.dp, end = if (right) 0.dp else FROM_DIAL),
         ) {
-            // More than a word reaches to the left, over the falling side of the dial, and stands higher: it must not run into the small dial.
-            if (wide) Box(Modifier.align(Alignment.TopEnd).offset(y = (-6).dp).wrapContentWidth(Alignment.End, unbounded = true).width(free + WIDER).padding(end = 6.dp)) { above() }
+            // More than a word reaches over the falling side of the dial and stands higher: it must not run into the small dial.
+            if (long && row(which) == 0) Box(
+                Modifier.align(if (right) Alignment.TopEnd else Alignment.TopStart).offset(y = (-6).dp).wrapContentWidth(if (right) Alignment.End else Alignment.Start, unbounded = true)
+                    .width(free + WIDER).padding(start = if (right) 0.dp else 6.dp, end = if (right) 6.dp else 0.dp),
+            ) { above() }
             else Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp)) { above() }
             // Its middle is the very edge of the screen: the page keeps a little free there.
-            EdgeDial(one, if (right) Edge.RIGHT else Edge.LEFT, Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).offset(x = if (right) PAGE_EDGE else -PAGE_EDGE).size(radius, radius * 2))
+            EdgeDial(one, if (right) Edge.RIGHT else Edge.LEFT, Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).offset(x = if (right) PAGE_EDGE else -PAGE_EDGE).size(radius, radius * 2), which)
         }
-        // The pointers of the long-term trim and of the most boost reach out of their dials, and can stand low.
-        val all = remember(place, radius) {
+        // The pointers of the long-term trim and of the boost asked for reach out of their dials, and can stand low.
+        val all = remember(place, radius, over) {
             (0..2).flatMap { i ->
-                val middle = place.step * i + side.value / 2
-                val onLeft = i % 2 == 0
+                val middle = top.value + place.step * row(i) + side.value / 2
+                val onLeft = onLeft(i)
                 listOf(
                     Round((if (onLeft) left else free).value + side.value / 2, middle, side.value / 2 + reachOf(guide.dials[i])),
                     Round((if (onLeft) maxWidth + PAGE_EDGE else -PAGE_EDGE).value, middle, radius.value),
@@ -162,9 +178,9 @@ private fun Staggered(live: Runner.Live, guide: CarGuide, modifier: Modifier, lo
         }
         WarningBeside(warning, all, which * 2, maxWidth.value, maxHeight.value)
     }
-    Beside(0, load, long, status)
-    Beside(1, misfires) {}
-    Beside(2, battery) {}
+    Beside(0, load)
+    Beside(1, misfires)
+    Beside(2, battery)
 }
 
 /** How far the pointer on the rim reaches out of a dial where a warning could stand. */
@@ -188,7 +204,7 @@ private fun WarningBeside(warning: Warning, all: List<Round>, own: Int, pageWide
     val colour = if (warning.level == Level.OVER) Ink.over else Ink.watch
     Row(
         Modifier.offset((spot.x - wide * spot.scale / 2).dp, (spot.y - high * spot.scale / 2).dp).requiredSize((wide * spot.scale).dp, (high * spot.scale).dp)
-            .semantics(mergeDescendants = true) {},
+            .spinsLevel("warning $own").semantics(mergeDescendants = true) {},
         Arrangement.spacedBy((4 * spot.scale).dp), Alignment.CenterVertically,
     ) {
         Icon(warning.sign, null, Modifier.size(WARNING_SIGN * spot.scale), tint = colour)
@@ -217,7 +233,7 @@ private fun StaggeredSideways(live: Runner.Live, guide: CarGuide, modifier: Modi
     // Cut in half by the edge of the screen above a low dial and below a high one: the same edge of the phone as upright.
     for ((i, one) in listOf(load, misfires, battery).withIndex()) {
         val middle = (place.step * spots[i].from).dp + side / 2
-        EdgeDial(one, if (spots[i].high) Edge.BOTTOM else Edge.TOP, Modifier.offset(middle - radius, if (spots[i].high) maxHeight - radius else 0.dp).size(radius * 2, radius))
+        EdgeDial(one, if (spots[i].high) Edge.BOTTOM else Edge.TOP, Modifier.offset(middle - radius, if (spots[i].high) maxHeight - radius else 0.dp).size(radius * 2, radius), i)
     }
     val all = remember(place, radius, spots) {
         spots.flatMapIndexed { i, spot ->
@@ -377,7 +393,8 @@ private fun warningAt(what: Show, d: DriveView): Warning {
 
 /** One dial with its words. Which ones a car has is in its [CarGuide]. */
 @Composable
-private fun CarDial(what: Show, d: DriveView, guide: CarGuide, modifier: Modifier) {
+private fun CarDial(what: Show, d: DriveView, guide: CarGuide, place: Modifier) {
+    val modifier = place.spinsLevel(what)
     val gauges = guide.gauges
     val limits = guide.limits
     val usual = expected(what, d)
@@ -412,14 +429,14 @@ private fun CarDial(what: Show, d: DriveView, guide: CarGuide, modifier: Modifie
             val gauge = if (d.boostAtTurbo) gauges.boostAtTurbo else gauges.boostInManifold
             SharedDial(
                 "", listOf(Other("Spark °", show(d.spark), TIMING, Part.SPARK in d.old)), others, gauge, listOf(Hand(psi(d.boost), ICE)), 0, Level.NONE, Usual.on(gauge, expected(Show.BOOST, d)), place,
-                rings = listOf(Ring(gauges.spark, d.spark, null, TIMING)), asked = psi(d.boostTarget), rim = psi(d.boostMost),
+                rings = listOf(Ring(gauges.spark, d.spark, null, TIMING)), line = psi(d.boostMost), rim = psi(d.boostTarget),
             )
         } else Frame(emptyList(), warningAt(what, d).text, d.slipLevel, modifier, listOf(Other("Boost PSI", show(psi(d.boost)), ICE, Part.BOOST in d.old)), Signs.COG) { place, others ->
-            // Boost on the needle and slip inside, the most boost of this drive on the rim like intake air and long-term trim: the owner's wishes of 2026-12-28. From 0: less than that is no boost.
+            // Boost on the needle and slip inside, the owner's wishes of 2026-12-28. The pointer on the rim is what the engine asks for, the white line across the scale the most of this drive: of 2026-12-29. From 0: less than that is no boost.
             val slip = if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip
             SharedDial(
                 "", listOf(Other("Transf. Slip", show(d.slip.value), CHROME, Part.SLIP in d.old)), others, gauges.boostAtTurbo, listOf(Hand(psi(d.boost), ICE)), 0, d.slipLevel, Usual.on(gauges.boostAtTurbo, usual), place,
-                rings = listOf(Ring(slip, d.slip.value, null, slip.colour(d.slip.value), broad = true, zero = 0.0)), asked = psi(d.boostTarget), rim = psi(d.boostMost),
+                rings = listOf(Ring(slip, d.slip.value, null, slip.colour(d.slip.value), broad = true, zero = 0.0)), line = psi(d.boostMost), rim = psi(d.boostTarget),
             )
         }
         Show.FUEL -> Frame(
@@ -602,7 +619,7 @@ fun statusText(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, narrow
         AdapterStatus.NONE -> "No adapter. Plug it in, or pick a Bluetooth one in Settings."
         AdapterStatus.BLUETOOTH_OFF -> "Bluetooth is off on this phone."
         AdapterStatus.NEEDS_PERMISSION -> "The phone needs your OK to use the adapter."
-        AdapterStatus.READY -> if (live.resting) "Parked. Records by itself when the car drives." else "Not recording."
+        AdapterStatus.READY -> if (live.resting) "Car off, in standby. Records when it drives." else "Not recording."
     }
     val word = if (live.demo) "Demo recording" else "Recording"
     return when (state.phase) {

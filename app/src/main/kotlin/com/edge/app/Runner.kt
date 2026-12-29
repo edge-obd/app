@@ -83,6 +83,7 @@ object Runner {
     private const val DEMO_CHARGE = 78
 
     private val turn = Any() // Held by the running engine, so a new one waits until the old one has let go of the adapter.
+    private val aside = Any() // Held by a short look at the adapter. The demo has none, so it may go on.
     private var current: Run? = null
     private val _live = MutableStateFlow(Live())
     val live: StateFlow<Live> = _live.asStateFlow()
@@ -143,6 +144,14 @@ object Runner {
         return true
     }
 
+    /** A short talk with the adapter while nothing runs. An engine that starts meanwhile waits for its end. False when one is running. */
+    @Synchronized
+    fun aside(work: () -> Unit): Boolean {
+        if (current?.demo == false) return false
+        Thread({ synchronized(aside) { work() } }, "edge-aside").start() // [work] itself looks whether it is still wanted.
+        return true
+    }
+
     /** Finishes trips that were cut short, so they are listed at home without the adapter too. A running engine does this itself. */
     @Synchronized
     fun recover(folder: File) {
@@ -157,6 +166,7 @@ object Runner {
                 if (run.stopping) break
                 try {
                     folder.mkdirs()
+                    if (!run.demo) synchronized(aside) { } // The adapter can only talk to one.
                     run.engine.run()
                     fault = null
                     break

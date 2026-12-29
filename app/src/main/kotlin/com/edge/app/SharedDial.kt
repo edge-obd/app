@@ -35,6 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.em
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -75,12 +76,12 @@ internal class Ring(
  * [hands] go by the scale of [gauge]: the first is the needle. Its colors and its light belong to the hand number [lead].
  * Every number stands where its scale is, the owner's wish of 2026-12-27: [inside] are those of the [rings], large in the middle with their names. The [title] is only
  * for what all of them share, because the needle lies over it most of the time. The [outside] ones belong to the hands and stand at the bottom of the rim, the name in the color of the needle.
- * The [rings] lie inside the scale, the first one outermost. A white line across the scale stands where the car [asked] the needle to be. [rim] goes by the same scale as the needle and has the pointer of [TargetMark] on the rim.
+ * The [rings] lie inside the scale, the first one outermost. A white [line] can stand across the scale, as the most boost of the drive. [rim] goes by the same scale as the needle and has the pointer of [TargetMark] on the rim.
  */
 @Composable
 internal fun SharedDial(
     title: String, inside: List<Other>, outside: List<Other>, gauge: Gauge, hands: List<Hand>, lead: Int, level: Level, usual: Usual?, modifier: Modifier,
-    bars: ClosedFloatingPointRange<Double>? = null, rings: List<Ring> = emptyList(), rim: Double? = null, waits: Boolean = false, asked: Double? = null,
+    bars: ClosedFloatingPointRange<Double>? = null, rings: List<Ring> = emptyList(), rim: Double? = null, waits: Boolean = false, line: Double? = null,
 ) = Box(modifier, contentAlignment = Alignment.Center) {
     val needles = hands.map { rememberGlide(gauge, it.value?.takeIf(Double::isFinite)?.let(gauge::fraction) ?: REST) }
     val known = hands[lead].value?.isFinite() == true
@@ -99,7 +100,7 @@ internal fun SharedDial(
             RangeBar(rememberGlide(gauge, gauge.fraction(bars.start)))
             RangeBar(rememberGlide(gauge, gauge.fraction(bars.endInclusive)))
         }
-        if (asked?.isFinite() == true) RangeBar(rememberGlide(gauge, gauge.fraction(asked)))
+        if (line?.isFinite() == true) RangeBar(rememberGlide(gauge, gauge.fraction(line)))
         // Without a reading there is no pointer: it would look like a very cold one.
         if (rim?.isFinite() == true) TargetMark(rememberGlide(gauge, gauge.fraction(rim)), rim = true)
         Needle(needles[0], hands[0].colour)
@@ -111,7 +112,7 @@ private val TITLE = Color(0xFFE9EDF0)
 
 /**
  * The numbers inside the scale with their short names, bent like the dial: the owner's wish of 2026-12-27. One has its name below it. Two
- * stand one under the other, each a bent line of its own: the number, right after it the name. The first one belongs to the outer bar and stands below, so that each bar comes out of its own number. They share the [title], an arch over the middle.
+ * stand one under the other, each a bent line of its own: the number, after it the name, both lines as wide as the title of the dial below them: the owner's wish of 2026-12-29. The first one belongs to the outer bar and stands below, so that each bar comes out of its own number. They share the [title], an arch over the middle.
  */
 @Composable
 private fun Inside(title: String, all: List<Other>) {
@@ -121,11 +122,13 @@ private fun Inside(title: String, all: List<Other>) {
     Spacer(Modifier.fillMaxSize().semantics { if (one == null) contentDescription = all.joinToString { "${it.name} ${it.value}" } }.drawWithCache {
         val radius = size.width / 2
         val under = Offset(radius * .009f, radius * .014f)
-        fun bent(words: String, colour: Color, tall: Float, weight: FontWeight = FontWeight.Medium) = measurer.bent(words, TextStyle(color = colour, fontSize = (radius * tall).toSp(), fontWeight = weight))
+        fun bent(words: String, colour: Color, tall: Float, weight: FontWeight = FontWeight.Medium, apart: Float = 0f) =
+            measurer.bent(words, TextStyle(color = colour, fontSize = (radius * tall).toSp(), fontWeight = weight, letterSpacing = apart.em))
         fun wide(letters: List<Pair<TextLayoutResult, Float>>) = if (letters.isEmpty()) 0f else letters.last().let { it.second + it.first.size.width / 2f } - letters.first().let { it.second - it.first.size.width / 2f }
         val name = one?.let { bent(it.name, it.colour, .105f) }
         val arch = bent(title.ifEmpty { " " }, TITLE, .105f)
-        val lines = if (one != null) emptyList() else all.map { bent(it.value.orNothing(), it.ink, .140f, FontWeight.SemiBold) to bent(it.name, it.colour, .088f) }
+        val lines = if (one != null) emptyList() else all.map { bent(it.value.orNothing(), it.ink, .140f, FontWeight.SemiBold) to bent(it.name, it.colour, .088f, apart = .06f) }
+        val across = maxOf(radius * ACROSS, lines.maxOfOrNull { (number, word) -> wide(number) + radius * .045f + wide(word) } ?: 0f)
         onDrawBehind {
             if (name != null) bend(name, radius * .530f, 0f, under)
             bend(arch, radius * .265f, 0f, under, above = true)
@@ -133,11 +136,10 @@ private fun Inside(title: String, all: List<Other>) {
                 // Nearly straight, and both on the same curve, one just higher: digits that lean are hard to read, the owner's wish of 2026-12-27.
                 val away = radius * FLAT
                 val (first, second) = wide(number) to wide(word)
-                val all = first + radius * .030f + second
                 fun turn(aside: Float) = Math.toDegrees((aside / away).toDouble()).toFloat()
-                translate(top = radius * (LINE - .150f * i) - away) {
-                    bend(number, away, turn((first - all) / 2), under)
-                    bend(word, away, turn((all - second) / 2), under)
+                translate(top = radius * (LINE - .162f * i) - away) {
+                    bend(number, away, turn((first - across) / 2), under)
+                    bend(word, away, turn((across - second) / 2), under)
                 }
             }
         }
@@ -199,7 +201,7 @@ private fun Tube(ring: Ring, place: Float, wide: Float, lipped: Float) {
                 fun arc(paint: Brush, to: Float, wide: Float, alpha: Float = 1f, lead: Float = 0f) = arc(paint, to, wide, alpha, lead, from)
                 fun bar() {
                     // Two beside each other would shine into one another.
-                    if (!ring.soft) arc(light, to, wide + .080f, .09f)
+                    if (ring.soft) arc(light, to, wide + .050f, .08f, ring.lead) else arc(light, to, wide + .080f, .09f)
                     arc(light, to, wide + if (ring.soft) .016f else .042f, .17f, ring.lead)
                     arc(dark, to, wide, lead = ring.lead)
                     arc(side, to, wide * .74f, lead = ring.lead)
@@ -228,11 +230,14 @@ private fun Tube(ring: Ring, place: Float, wide: Float, lipped: Float) {
 private const val FLAT = 1.5f
 private const val LINE = .500f
 
+/** How wide both of them are, in parts of the radius: like the word on the rim below. */
+private const val ACROSS = .42f
+
 /** How much of its scale a soft bar needs to come up to its full color. */
-private const val FADE = .32f
+private const val FADE = .62f
 
 /** How far a soft bar goes on past its reading while it fades out. */
-private const val TAIL = .10f
+private const val TAIL = .17f
 
 /** Degrees between the start of the fade's sweep and the start of the scale. */
 private const val BEFORE = 40f

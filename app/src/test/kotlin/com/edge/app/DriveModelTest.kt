@@ -346,7 +346,8 @@ class DriveModelTest {
             return most to last
         }
         assertEquals("what the drive before left does not count", Level.NONE, worst(0.0, 600).first)
-        assertEquals("a few all the time are normal", Level.NONE, worst(5.0, 600).first)
+        assertEquals("a few far apart are normal", Level.NONE, worst(1.5, 600).first)
+        assertEquals("they gather", Level.WATCH, worst(5.0, 600).first)
         assertEquals("a bit below the limit", Level.WATCH, worst(11.0, 600).first)
         assertEquals("past it", Level.OVER, worst(40.0, 120).first)
         assertEquals("it stays for some minutes", Level.OVER, worst(40.0, 120, 200).second)
