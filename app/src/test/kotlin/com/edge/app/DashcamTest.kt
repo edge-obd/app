@@ -2,8 +2,6 @@ package com.edge.app
 
 import android.content.Intent
 import android.net.Uri
-import com.edge.core.LiveState
-import com.edge.core.Phase
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -17,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The rules of the dashcam. SIMULATED: no camera here, the files are empty of video. */
+/** Videos filmed by earlier versions: kept, shown, shared, deleted with their trip. SIMULATED: the files are empty of video. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DashcamTest {
@@ -31,14 +29,6 @@ class DashcamTest {
         clock += 60_000
         made.file.setLastModified(clock)
         return made
-    }
-
-    @Test fun theFirstPictureIsSmallAndTheOwnersChoiceStays() {
-        val settings = AppSettings(org.robolectric.RuntimeEnvironment.getApplication())
-        assertEquals(Quality.LOW, settings.filmQuality)
-        assertTrue("half a gigabyte an hour", 1 / Quality.LOW.hours(1_000_000_000) in .5.. .6)
-        settings.filmQuality = Quality.FULL
-        assertEquals(Quality.FULL, AppSettings(org.robolectric.RuntimeEnvironment.getApplication()).filmQuality)
     }
 
     @Test fun theOwnerChoosesWhatIsShared() {
@@ -107,19 +97,6 @@ class DashcamTest {
         assertTrue(FilmStore(folder).begin().exists())
     }
 
-    @Test fun filmsOnlyAMovingCar() {
-        val moving = Runner.Live(running = true, state = LiveState(Phase.RECORDING, tripId = TRIP), drive = DriveView(moving = true))
-        assertEquals(Wish.FILM, wishOf(moving, 100, hot = false, full = false))
-        assertEquals("stands", Wish.STANDS, wishOf(moving.copy(drive = DriveView(moving = false)), 100, false, false))
-        assertEquals("the car went silent", Wish.STANDS, wishOf(moving, 16_000, false, false))
-        assertEquals("engine off", Wish.STANDS, wishOf(moving.copy(state = LiveState(Phase.WAITING)), 100, false, false))
-        assertEquals("parked, but watching", Wish.STANDS, wishOf(Runner.Live(resting = true), 100, false, false))
-        assertEquals(Wish.OFF, wishOf(moving.copy(demo = true), 100, false, false))
-        assertEquals(Wish.OFF, wishOf(Runner.Live(), 100, false, false))
-        assertEquals(Wish.HOT, wishOf(moving, 100, hot = true, full = false))
-        assertEquals(Wish.FULL, wishOf(moving, 100, hot = false, full = true))
-    }
-
     @Test fun hardStopsAreFoundAndNormalBrakingIsNot() {
         fun drive(lost: Double, step: Double = .5): List<Double> = HardStops().let { stops -> (0..40).mapNotNull { i -> stops.add(i * step, maxOf(0.0, 90 - maxOf(0, i - 10) * step * lost)) } }
         assertTrue(drive(8.0).isEmpty())
@@ -127,24 +104,6 @@ class DashcamTest {
         assertEquals(1, drive(20.0, step = 1.0).size)
         assertTrue("a gap in the readings is not a stop", HardStops().let { listOfNotNull(it.add(0.0, 90.0), it.add(6.0, 0.0)) }.isEmpty())
         assertTrue("the same reading again", HardStops().let { listOfNotNull(it.add(0.0, 90.0), it.add(0.0, 90.0)) }.isEmpty())
-    }
-
-    @Test fun thePictureStandsUprightHoweverThePhoneIsHeld() {
-        assertEquals(0, turnOf(0f, 9.8f, 0f))
-        assertEquals(270, turnOf(9.8f, 0f, 0f))
-        assertEquals(180, turnOf(0f, -9.8f, 0f))
-        assertEquals(90, turnOf(-9.8f, 0f, 1f))
-        assertNull("lies flat", turnOf(0f, 0f, 9.8f))
-        assertEquals("on its left side, as in a holder: the sensor's own way", 0, hintOf(90, 270, front = false))
-        assertEquals(90, hintOf(90, 0, front = false))
-        assertEquals(270, hintOf(270, 0, front = true))
-        assertEquals(0, hintOf(270, 270, front = true))
-    }
-
-    @Test fun camerasHaveNamesAnOwnerUnderstands() {
-        assertEquals("Back, looks at the road", lensName(front = false, angle = 70, several = false))
-        assertEquals("Back, looks at the road, 120° wide", lensName(front = false, angle = 120, several = true))
-        assertEquals("Screen side, looks into the car", lensName(front = true, angle = 60, several = false))
     }
 
     @Test fun videoGoesOnFromPieceToPieceButNotOverAStop() {

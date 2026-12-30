@@ -23,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,7 +40,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.edge.core.EngineLog
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class Loaded(val report: TripReport, val graphs: List<Graph>, val samples: List<History.Sample>, val moments: List<Moment>, val films: List<Film>, val engine: EngineLog?)
@@ -51,14 +49,12 @@ private class Loaded(val report: TripReport, val graphs: List<Graph>, val sample
 fun ReportScreen(title: String, trip: Trip, here: Boolean = true, demo: Boolean = false, cloudName: String? = trip.cloud?.name, close: () -> Unit) {
     BackHandler(here, close)
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val store = remember { FilmStore.of(context) }
     var result by remember(trip.id) { mutableStateOf<Result<Loaded>?>(null) }
-    var films by remember(trip.id) { mutableStateOf<List<Film>>(emptyList()) }
+    val films = result?.getOrNull()?.films.orEmpty()
     var stage by remember(trip.id) { mutableStateOf(Stage.CHECKS) }
     LaunchedEffect(trip.id, Units.fahrenheit, Units.miles) {
         result = withContext(Dispatchers.IO) { read(trip, context, store) { stage = it } }
-        films = result?.getOrNull()?.films.orEmpty()
     }
     val look = remember(trip.id) { Look() }
     var ai by rememberSaveable(trip.id) { mutableStateOf(false) }
@@ -83,12 +79,7 @@ fun ReportScreen(title: String, trip: Trip, here: Boolean = true, demo: Boolean 
             else -> known.getOrThrow().let { data ->
                 val said = if (demo) remember { demoFeedback().trips.first { it.say == Say.LOOK } } else Analysis.now?.trips?.find { it.trip == cloudName }
                 val analysis: (@Composable () -> Unit)? = if (!Analysis.covers(trip.car)) null else ({ AnalysisOfTrip(said, Analysis.isOn(settings), cloudName != null && trip.cloud?.state != InCloud.WAITING, look::go) })
-                ReportView(data.report, data.graphs, data.samples, data.moments, films, look, { look.playing = false; ai = true }, { look.playing = false; sharing = it }, sound.takeIf { engine != null }, { sound = it; settings.engineSound = it }, analysis) { film ->
-                    scope.launch {
-                        withContext(Dispatchers.IO) { store.keep(film, if (film.kept == Kept.OWNER) Kept.NO else Kept.OWNER) }
-                        films = withContext(Dispatchers.IO) { store.of(trip.id) }
-                    }
-                }
+                ReportView(data.report, data.graphs, data.samples, data.moments, films, look, { look.playing = false; ai = true }, { look.playing = false; sharing = it }, sound.takeIf { engine != null }, { sound = it; settings.engineSound = it }, analysis)
             }
         }
     }
@@ -153,18 +144,18 @@ private const val FEW = 6
 fun ReportView(
     report: TripReport, graphs: List<Graph>, samples: List<History.Sample>, moments: List<Moment> = emptyList(), films: List<Film> = emptyList(),
     look: Look = remember { Look() }, analyze: () -> Unit = {}, share: (Film) -> Unit = {}, sound: Boolean? = null, setSound: (Boolean) -> Unit = {},
-    analysis: (@Composable () -> Unit)? = null, keep: (Film) -> Unit = {},
+    analysis: (@Composable () -> Unit)? = null,
 ) = Page {
     val parts = report.findings.filter { it.title != "Trip" }
     analysis?.invoke()
     Overview(report, parts)
-    if (films.isNotEmpty()) FilmCard(films, look, share, sound, setSound, keep)
+    if (films.isNotEmpty()) FilmCard(films, look, share, sound, setSound)
     if (moments.isNotEmpty()) MomentsCard(moments, films, look)
     if (samples.size > 1) TripGraphs(graphs, samples, films, moments, look)
     if (analysis == null) AiCard(analyze) // Cars the model has not learned yet.
     Section("The car")
     for (finding in parts.sortedByDescending { it.level }) FindingCard(finding)
-    Dim("Limits are provisional. Parts are hints where to look first, not a verdict." + if (parts.any { "*" in it.title }) " * Ford-only, not verified." else "")
+    Dim("Hints where to look first, not a verdict." + if (parts.any { "*" in it.title }) " * Ford®-only, not verified." else "")
 }
 
 /** The same graphs as on the Readings page, over the part of the trip that lies in the window. */
@@ -237,7 +228,7 @@ private fun Number(value: String, what: String) = Column {
 /** [sound]: null when the trip has no engine speed to make it from. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FilmCard(films: List<Film>, look: Look, share: (Film) -> Unit, sound: Boolean?, setSound: (Boolean) -> Unit, keep: (Film) -> Unit) = Card {
+private fun FilmCard(films: List<Film>, look: Look, share: (Film) -> Unit, sound: Boolean?, setSound: (Boolean) -> Unit) = Card {
     FilmView(films, look)
     val film = filmAt(films, look.at)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,19 +237,9 @@ private fun FilmCard(films: List<Film>, look: Look, share: (Film) -> Unit, sound
         Quiet("+ 10 s", Ink.grey) { look.go(look.at + 10) }
         if (sound != null) Quiet(if (sound) "Sound on" else "Sound off", if (sound) Ink.good else Ink.grey) { setSound(!sound) }
     }
-    if (film != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Quiet("Share") { share(film) }
-        Quiet(if (film.kept == Kept.OWNER) "Kept" else "Keep", if (film.kept == Kept.OWNER) Ink.good else Ink.grey) { keep(film) }
-    }
+    if (film != null) Quiet("Share") { share(film) }
     if (sound == true) Dim("Engine sound made from the recorded engine speed, load and boost. The camera records no sound.")
-    Dim(
-        when (film?.kept) {
-            null -> "Tap a moment, or a blue stretch of the bar below."
-            Kept.OWNER -> "You keep this minute. It is never removed to make room."
-            Kept.JOLT -> "Kept by itself because of a hard stop or a jolt. Tap Keep so that it always stays."
-            Kept.NO -> "The oldest video goes when the room for it is full. Tap Keep to hold on to this minute."
-        },
-    )
+    Dim(if (film == null) "Tap a moment, or a blue stretch of the bar below." else "Filmed by an earlier version. It stays until you delete the trip.")
 }
 
 @Composable

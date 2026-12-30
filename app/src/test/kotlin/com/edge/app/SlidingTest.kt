@@ -261,8 +261,10 @@ class SlidingTest {
     }
 
     /** For what takes real time: reading files, and pauses in the app. */
-    private fun wait(done: () -> Boolean) {
-        repeat(100) { rest(48); if (done()) return; Thread.sleep(20) }
+    private fun wait(seconds: Int = 0, done: () -> Boolean) {
+        val end = System.nanoTime() + seconds * 1_000_000_000L
+        var round = 0
+        while (round++ < 100 || System.nanoTime() < end) { rest(48); if (done()) return; Thread.sleep(20) }
         throw AssertionError("did not come. On the page: " + nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString(" | "))
     }
 
@@ -294,6 +296,46 @@ class SlidingTest {
             assertTrue("$size: not on a real drive", find("Swipe up or down for another") == null)
             if (size == UPRIGHT) close()
         }
+    }
+
+    @Test fun `in the demo a tap on a gauge explains it, and a stroke still changes the page`() {
+        for (size in listOf(UPRIGHT, SIDEWAYS)) {
+            live.value = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING), scenes = 12)
+            open(size)
+            for ((words, title) in listOf("Fuel Trim" to "Fuel", "Coolant" to "Temperatures", "Misfires" to "Misfires", "Load" to "Load", "Battery" to "Battery")) {
+                tap(find(words)!!)
+                wait(10) { find("What you see") != null } // First the gauge lights up, for a moment of real time.
+                rest(500)
+                assertTrue("$size: $title", nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == title } })
+                if (words == "Load") back() else tap(find("Close")!!)
+                wait(10) { find("What you see") == null }
+                assertEquals(Screen.DRIVE, page)
+            }
+            slide(true)
+            assertEquals(size, Screen.READINGS, page)
+            slide(false)
+            // On a real drive a tap does nothing.
+            live.value = Runner.Live(running = true, state = LiveState(phase = Phase.RECORDING))
+            rest()
+            tap(find("Load")!!)
+            Thread.sleep(800)
+            rest()
+            assertNull(size, find("What you see"))
+            if (size == UPRIGHT) close()
+        }
+    }
+
+    @Test fun `the yellow bar says by turns what is simulated and that a gauge can be tapped`() {
+        live.value = Runner.Live(running = true, demo = true, state = LiveState(phase = Phase.RECORDING), scenes = 12)
+        open()
+        assertNotNull(find("Simulated"))
+        wait(20) { find("Tap any gauge") != null && find("Simulated") == null }
+        wait(20) { find("Simulated") != null && find("Tap any gauge") == null }
+        slide(true)
+        Thread.sleep(5500) // The pauses of the app take real time.
+        rest()
+        assertNotNull("not on the other pages", find("Simulated"))
+        assertNull(find("Tap any gauge"))
     }
 
     @Test fun `the yellow bar opens the tour and it goes through every gauge`() {

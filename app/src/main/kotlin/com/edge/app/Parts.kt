@@ -171,6 +171,12 @@ fun Pill(text: String, colour: Color) = Text(
     color = colour, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
 )
 
+/** For names that come out of the lists and the car's own answer, such as "2017 Ford Edge 2.0L". They stay plain where they are kept, sent and compared. */
+internal fun String.marked() = replace(Regex("\\bFord\\b(?!®| Motor Company)"), "Ford®")
+
+/** Under the terms. EcoBoost is registered too. "Edge" is not marked: that was not confirmed. */
+internal const val BRANDS = "Ford® and EcoBoost® are registered trademarks of Ford Motor Company, the US car maker. Edgetastic and EDGE-OBD are independent: not affiliated with, authorized, endorsed or sponsored by Ford Motor Company."
+
 @Composable
 fun Section(text: String) = Text(text, Modifier.padding(start = 4.dp, top = 10.dp), color = Ink.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
 

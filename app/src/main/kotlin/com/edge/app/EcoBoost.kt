@@ -18,7 +18,7 @@ enum class EcoTopic(val title: String, val means: String, val first: String, pri
         "charge pipes and clamps, the wastegate and its hoses, then the turbo.", Regex("P0(234|299|24[3-6])"),
     ),
     RAIL(
-        "Fuel pressure, asked and arrived", "Direct injection needs thousands of PSI. The number says how far the fuel rail stays under the pressure the engine asks for, warm and while that holds still. Ford sets a fault at about 25 %.",
+        "Fuel pressure, asked and arrived", "Direct injection needs thousands of PSI. The number says how far the fuel rail stays under the pressure the engine asks for, warm and while that holds still. Ford® engines set a fault at about 25 %.",
         "fuel level, the pump in the tank, the high-pressure pump and its valve, the rail pressure sensor.", Regex("P0(08[7-9]|090|19[1-3])"),
     ),
     MISFIRES(

@@ -26,9 +26,9 @@ EDGE-OBD is owned and published by **Revapple Labs** ("we"). By installing or us
 
 ## 4. Videos and what you share
 
-- The dashcam films other people and number plates. Whether you may film, keep or publish that depends on where you are. That is your responsibility.
+- This version does not film. Dashcam videos from earlier versions can show other people and number plates. Whether you may keep or publish that depends on where you are. That is your responsibility.
 - What you share or upload goes out under your name and under the rules of the app or site you choose. Share only what you have the right to share.
-- The dashcam can fail, stop or overwrite old videos. Do not rely on it as evidence.
+- Do not rely on such a video as evidence.
 - Engine sound during playback is made from the recorded numbers. It is not a recording.
 
 ## 5. The cloud
@@ -41,7 +41,7 @@ It is voluntary and has [terms of its own](TERMS.md). We may limit, change or en
 - The code is open under the [MIT licence](https://github.com/edge-obd/app/blob/main/LICENSE), the texts about cars under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). For copying, changing and passing on the code, that licence counts and not these terms.
 - Parts made by others stay theirs, under their own licences: [NOTICE](https://github.com/edge-obd/app/blob/main/NOTICE.md).
 - Your trips and videos stay yours. For trips you send to the cloud you allow us to store them and to use them as the cloud terms say.
-- Car makers' and other brand names belong to their owners and only say what the software was tried with. EDGE-OBD is not connected with, checked by or approved by any car maker or adapter maker.
+- Ford® and EcoBoost® are registered trademarks of Ford Motor Company, the US car maker. These and all other brand names belong to their owners and only say which cars and adapters the software works with. EDGE-OBD is independent: it is not affiliated with, authorized, endorsed or sponsored by Ford Motor Company or any other car maker or adapter maker.
 
 ## 7. No warranty
 

@@ -40,8 +40,6 @@ interface Actions {
     fun stopDemo()
     fun askNotifications()
     fun sharingChanged()
-    /** Asks for the camera when that is needed, then starts the dashcam if the owner wants it. */
-    fun dashcamChanged()
 
     /** Reads the trouble codes over the running connection. Only reading: the app cannot clear them. */
     fun readCodes()
@@ -53,8 +51,6 @@ class MainActivity : ComponentActivity(), Actions {
     private var asked: String? = null // The device we already asked about, so a No is not asked again and again.
     private val notificationAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val bluetoothAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkAdapter() }
-
-    private val cameraAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) { DashcamService.start(this) }
 
     private val usbEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = checkAdapter()
@@ -68,7 +64,7 @@ class MainActivity : ComponentActivity(), Actions {
         turning = false
         val dark = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
-        fullScreen()
+        bars()
         // The page spins its gauges itself: [Glass]. Android's own turn of the whole picture would lie over that.
         window.attributes = window.attributes.apply { rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT }
         val events = IntentFilter(UsbAccess.ACTION_PERMISSION).apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED); addAction(BluetoothAdapter.ACTION_STATE_CHANGED) }
@@ -94,15 +90,16 @@ class MainActivity : ComponentActivity(), Actions {
         }
     }
 
-    /** The phone's own bars are hidden. A swipe from the edge brings them back for a moment. */
-    private fun fullScreen() = WindowCompat.getInsetsController(window, window.decorView).run {
+    /** The bar with the clock, the battery and the messages stays: the owner asked for that on 2026-12-29. Only the buttons below are hidden, and a swipe from the edge brings them back for a moment. */
+    private fun bars() = WindowCompat.getInsetsController(window, window.decorView).run {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        hide(WindowInsetsCompat.Type.systemBars())
+        show(WindowInsetsCompat.Type.statusBars())
+        hide(WindowInsetsCompat.Type.navigationBars())
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) fullScreen() // A question from Android, such as the one about USB, can bring the bars back.
+        if (hasFocus) bars() // A question from Android, such as the one about USB, can bring the bars back.
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -131,11 +128,6 @@ class MainActivity : ComponentActivity(), Actions {
         // On the screen now, so Android allows the recording service to start. Not only because the phone was turned, and not over the demo.
         checkAdapter(look = !turned && !Runner.live.value.let { it.running && it.demo && !it.stopping })
         turned = false
-        DashcamService.start(this) // The camera too is given only to what starts now.
-    }
-
-    override fun dashcamChanged() {
-        if (Dashcam.allowed(this)) DashcamService.start(this) else cameraAnswer.launch(Manifest.permission.CAMERA)
     }
 
     override fun onStart() {

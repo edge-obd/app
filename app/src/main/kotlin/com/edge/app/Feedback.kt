@@ -77,7 +77,7 @@ private fun JSONArray?.each(): List<JSONObject> = if (this == null) emptyList() 
 fun demoFeedback(): Feedback {
     val gaps = listOf(.4, -.6, .2, .9, 5.8, 6.4, 6.1, 5.5, .6, -.3, .5, .2)
     return Feedback(
-        Say.OK, "Fuel trim is back to usual", "SIMULATED: fuel trim ran about 6 points above what the model expects on 4 trips in a row, right after a fill-up. Since the next fill-up it is as expected.", 24, 20,
+        Say.OK, "Fuel trim is back to usual", "Fuel trim ran about 6 points above what the model expects on 4 trips in a row, right after a fill-up. Since the next fill-up it is as expected.", 24, 20,
         mapOf(Driving.IDLE to TrimRange(-5.0, .5, 6.0), Driving.TOWN to TrimRange(-7.0, .8, 8.0), Driving.ROAD to TrimRange(-6.0, 1.0, 7.0)),
         gaps.reversed().mapIndexed { i, gap ->
             if (gap > 5) TripSaid(

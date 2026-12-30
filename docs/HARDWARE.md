@@ -6,9 +6,9 @@ This project makes no hardware. Edgetastic is a free app for adapters you can al
 
 | | Adapter |
 |---|---|
-| **Bluetooth**, also for a phone that stays in the car | Vgate vLinker FD, road-tested, [more below](#over-bluetooth) |
+| **Bluetooth**, also for a phone that stays in the car | [Vgate vLinker FD](https://www.vgatemall.com/products-detail/i-29/), tested, [more below](#over-bluetooth) |
 | | [OBDLink MX+](https://www.obdlink.com/products/obdlink-mxp/), $139.95 at the maker, supported by specification |
-| **USB**, the phone does not charge | [OBDLink SX](https://www.obdlink.com/products/obdlink-sx/), $49.95 at the maker, road-tested |
+| **USB**, the phone does not charge | [OBDLink SX](https://www.obdlink.com/products/obdlink-sx/), $49.95 at the maker, tested |
 
 Do not buy a no-name "ELM327" adapter.
 
@@ -28,13 +28,13 @@ Do not buy a no-name "ELM327" adapter.
 
 | Part | What | Tried |
 |---|---|---|
-| Adapter | **OBDLink SX** (ScanTool.net), chip STN1130, FTDI chip `0403:6015` | on real drives of a 2017 Ford Edge, plugged straight into the phone |
+| Adapter | **OBDLink SX** (ScanTool.net), chip STN1130, FTDI chip `0403:6015` | on real drives of a 2017 Ford® Edge, plugged straight into the phone |
 | Phone | Android 8 or newer that can use USB devices. Samsung Galaxy A12 | the app runs on it |
 | OTG adapter | any that is not only for charging | with a USB-C one |
 
 The adapter takes its power from the car. The phone does not feed the car.
 
-The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the maker's adapter for Fords. It is not on the road-tested list. It adds the second Ford network, which Edgetastic does not use.
+The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the maker's adapter for Ford® cars. We have not tested it. It adds the second Ford® network, which Edgetastic does not use.
 
 ## Over Bluetooth
 
@@ -44,7 +44,7 @@ The [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) at $69.95 is the 
 
 | Part | What | Tried |
 |---|---|---|
-| Adapter | **Vgate vLinker FD** | on real drives of a 2017 Ford Edge since 2026-12-27 |
+| Adapter | **Vgate vLinker FD** | on real drives of a 2017 Ford® Edge since 2026-12-27 |
 | Phone | Android 8 or newer. Samsung Galaxy A12 | on the same drives |
 
 Measured on the road: a row of readings about every 0.7 seconds.

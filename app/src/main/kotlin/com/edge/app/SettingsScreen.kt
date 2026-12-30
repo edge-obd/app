@@ -30,9 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,15 +47,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edge.core.DriveLine
 import com.edge.core.CarProfile
 import com.edge.core.Phase
 import com.edge.core.Cars
 import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) {
@@ -84,7 +79,7 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
                 if (it && !live.running) actions.startRecording()
                 if (!it && live.resting) actions.stopRecording()
             }
-            if (settings.follow { car }.hasOwn) Choice("Read the Ford-only readings", "Read only. Counts from the next start.", fordReads) {
+            if (settings.follow { car }.hasOwn) Choice("Read the Ford®-only readings", "Read only. Counts from the next start.", fordReads) {
                 fordReads = it
                 settings.fordReads = it
             }
@@ -98,7 +93,7 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
                 if (it) UploadJob.schedule(context, now = true)
             }
         }
-        DashcamSettings(settings, actions)
+        DashcamSoon()
         Card {
             Heading(Signs.PLAY, "Demo", "A simulated car, to try the pages", Ink.good, off = !live.demo) {
                 if (live.demo) Quiet("Stop demo", onClick = actions::stopDemo) else Quiet("Start demo", enabled = !recording, onClick = actions::startDemo)
@@ -171,7 +166,7 @@ internal fun <T> AppSettings.follow(read: AppSettings.() -> T): T {
 }
 
 /** Short enough for the list on a narrow phone. */
-internal fun CarProfile.short() = name.replace("Ford Edge 2.0L EcoBoost,", "Ford Edge 2.0L,").replace(", petrol turbo", ", turbo")
+internal fun CarProfile.short() = name.replace("Ford Edge 2.0L EcoBoost,", "Ford Edge 2.0L,").replace(", petrol turbo", ", turbo").marked()
 
 /** The car says what it is, or the owner picks it. In the list the EcoBoost engines come right after the Edge, by size: the order of [Cars.ALL]. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -198,7 +193,7 @@ internal fun CarChoice(settings: AppSettings, live: Runner.Live, actions: Action
             }
             if (!free && !live.demo) Quiet("Stop recording", onClick = actions::stopRecording)
         } else if (found != null) {
-            Text("Found: $found", color = Ink.text, fontSize = 15.sp)
+            Text("Found: ${found.marked()}", color = Ink.text, fontSize = 15.sp)
             DriveLine.engine(found)?.let { Small("Engine: $it") }
             Small("Transmission: " + (DriveLine.gearbox(found)?.let { if (fit) "$it. Its gears fit" else it } ?: "not told by this car"))
         }
@@ -417,57 +412,9 @@ private fun UploadSettings(settings: AppSettings) {
 @Composable
 private fun Small(text: String) = Text(text, color = Ink.dim, fontSize = 13.sp, lineHeight = 18.sp)
 
+/** Filming was taken out in 0.11.6 and comes back when it is ready. Videos from before stay with their trips. */
 @Composable
-private fun DashcamSettings(settings: AppSettings, actions: Actions) {
-    val context = LocalContext.current
-    val now by Dashcam.state.collectAsStateWithLifecycle()
-    val tried by Dashcam.tried.collectAsStateWithLifecycle()
-    var on by remember { mutableStateOf(settings.dashcam) }
-    var quality by remember { mutableStateOf(settings.filmQuality) }
-    var bytes by remember { mutableLongStateOf(settings.filmBytes) }
-    var asked by remember { mutableStateOf(false) }
-    val lenses = remember { lensesOf(context) }
-    var lens by remember { mutableStateOf(settings.filmCamera) }
-    val allowed = Dashcam.allowed(context)
-    var used by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(now.filming) { used = withContext(Dispatchers.IO) { FilmStore.of(context).used() } }
-    val note = if (!on) "Off. Films the road while the car drives" else if (!allowed) "The app may not use the camera yet" else now.text.ifEmpty { "Films when the car drives." }
-    Fold(Signs.CAMERA, "Dashcam", note, if (allowed) Ink.good else Ink.watch, start = on && !allowed, off = !on) {
-        Choice("Film during trip recording", "Pauses when the car stands. No sound. Stays on this phone.", on) {
-            on = it
-            settings.dashcam = it
-            asked = asked || it
-            if (it) actions.dashcamChanged()
-        }
-        if (on && !allowed && asked) Small("If the phone no longer asks: allow the camera for Edgetastic in the phone's own app settings.")
-        if (lenses.isNotEmpty()) {
-            Text("Camera", color = Ink.text, fontSize = 15.sp)
-            Pick(lenses, lenses.find { it.id == lens } ?: lenses[0], { it.label }, true) {
-                lens = it.id
-                settings.filmCamera = it.id
-            }
-        }
-        Text("Picture", color = Ink.text, fontSize = 15.sp)
-        Pick(Quality.entries, quality, { "${it.label}, ${show(1 / it.hours(GB), 1)} GB an hour" }, true) {
-            quality = it
-            settings.filmQuality = it
-        }
-        Text("Room for video", color = Ink.text, fontSize = 15.sp)
-        Pick(listOf(2L, 4L, 8L).map { it * GB }, bytes, { "${it / GB} GB, about ${show(quality.hours(it), 1)} hours of driving" }, true) {
-            bytes = it
-            settings.filmBytes = it
-        }
-        Small("${show(used / GB.toDouble(), 1)} GB used. The oldest video goes first. Minutes you keep stay.")
-        Quiet("Film 10 seconds to check the view", enabled = !now.filming) { if (allowed) DashcamService.tryOut(context) else actions.dashcamChanged() }
-        tried?.let { file ->
-            val film = remember(file) { FilmStore(file.parentFile!!).list().firstOrNull() }
-            if (film != null) FilmView(listOf(film), remember(file) { Look() })
-        }
-        Small("Fix the phone where it does not block your view of the road. Changes count from the next time the car drives off. After the phone was restarted, open the app once: Android then lets it film.")
-    }
-}
-
-private const val GB = 1_000_000_000L
+internal fun DashcamSoon() = Card { Heading(Signs.CAMERA, "Dashcam", "Films the road during a trip.", off = true) { Pill("Coming soon", Ink.cold) } }
 
 @Composable
 internal fun Choice(title: String, note: String, on: Boolean, change: (Boolean) -> Unit) {

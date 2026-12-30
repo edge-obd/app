@@ -10,7 +10,7 @@
 | Folder | What |
 |---|---|
 | `core/` | permitted requests, protocol, recorder, study. Plain Kotlin without Android |
-| `app/` | links to the adapter, screens, background recording, dashcam, sending |
+| `app/` | links to the adapter, screens, background recording, sending |
 | `cloud/` | takes cleaned trips into a private folder for each phone |
 | [`edgetastic-server/`](../edgetastic-server/README.md) | compares drives on your own computer. Never talks to a car |
 | [`pi-logger/`](../pi-logger/README.md) | an earlier recorder in Python for the Raspberry Pi, paused, SIMULATED only |
@@ -32,7 +32,7 @@ A `CarProfile` in `Cars.kt` holds everything the core knows about one car: how t
 | 03, 07, 0A | trouble codes |
 | 06 | the car's own test results |
 | `0902` | the identification number, the only Mode 09 request |
-| Mode 22 | a fixed set of Ford's own readings, on the Edge 2.0L of 2015 to 2018 |
+| Mode 22 | a fixed set of Ford® readings, on the Edge 2.0L of 2015 to 2018 |
 | to the adapter only | setup, `ATI`, its voltage |
 
 On no list: clearing (04), control (08), reset, writing, routines, programming.
@@ -57,7 +57,7 @@ The core sees an adapter only as `SerialLink` in `Contract.kt`: write bytes, rea
 
 An adapter answers one question at a time, so asking for everything means getting everything late. That is why each reading has its own pace. With *Ask the car less* on, which it is from the start, three things set it, within at most 7.5 requests a second:
 
-- `LIGHT` in `Cars.kt`: which of Ford's own readings are left, and their usual interval.
+- `LIGHT` in `Cars.kt`: which of Ford® readings are left, and their usual interval.
 - `Need.kt`: what changes is asked for more often, what stands still less often, at the latest after four times its interval. A stirred up engine makes boost, slip and rail pressure quicker.
 - `Focus.kt`: when something happens, such as a misfire, boost or heat, the readings that explain it come more often for a while.
 
@@ -77,7 +77,7 @@ A value and its target are read right after each other, because even a second be
 4. **Change**: more than on the car's own earlier drives.
 5. **Place and meaning**: cooling. Heat leaves the head more slowly: low coolant, weak pump, blocked passage.
 
-These are fixed rules. A learned model, in beta for the 2017 Ford Edge, looks at shared drives in the cloud. No failure date comes out of either.
+These are fixed rules. A learned model, in beta for the 2017 Ford® Edge, looks at shared drives in the cloud. No failure date comes out of either.
 
 ## App: screens and service
 
@@ -147,7 +147,7 @@ What a version for another system could take along:
 | Limits and code texts, `CarGuide.kt` | plain apart from reading the code lists from the app's assets | give it another way to read files |
 | Sending | the protocols for the cloud and GitHub are plain Kotlin with one small interface each for the network | write the interface |
 | Screens | Jetpack Compose | Compose Multiplatform covers Windows, Linux and iOS |
-| USB, Bluetooth, background recording, dashcam, key store, share sheet | Android only | written anew for each system |
+| USB, Bluetooth, background recording, key store, share sheet | Android only | written anew for each system |
 
 ## Getting it onto phones
 

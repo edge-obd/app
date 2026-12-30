@@ -73,6 +73,9 @@ class UpdateTest {
         assertNull("a draft", newerIn(release().replace("\"draft\":false", "\"draft\":true"), "0.11.0"))
         assertNull("a try-out", newerIn(release().replace("\"prerelease\":false", "\"prerelease\":true"), "0.11.0"))
         assertNull("no app file", newerIn(release(name = "source.zip"), "0.11.0"))
+        val renamed = "https://github.com/edge-obd/Edgetastic-for-Android/releases/download/v0.12.0/Edgetastic-0.12.0.apk"
+        assertEquals("the project under its new name", renamed, newerIn(release(file = renamed), "0.11.0")?.file)
+        assertNull("a name that only begins like it", newerIn(release(file = renamed.replace("-Android/", "-Android-too/")), "0.11.0"))
         assertNull("from elsewhere", newerIn(release(file = "https://github.com/someone/app/releases/download/v0.12.0/a.apk"), "0.11.0"))
         for (bad in listOf("", "<html>", "[]", "{}", """{"message":"Not Found"}""")) assertNull(bad, newerIn(bad, "0.11.0"))
     }

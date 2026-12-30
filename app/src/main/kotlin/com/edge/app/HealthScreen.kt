@@ -71,7 +71,7 @@ fun HealthScreen(live: Runner.Live) {
         // Made up, in a file of its own. The owner's trips and service list are not even opened.
         val now = remember(car) { System.currentTimeMillis() }
         val log = remember(car) { demoService(File(context.cacheDir, "demo-service.json"), now) }
-        HealthView(car, remember(car) { demoTrips(car, now) }, log, remember { CodeBook(context) }, now, "SIMULATED: made-up trips. Yours come back when the demo stops.", said = if (Analysis.covers(car)) remember { demoFeedback() } else null, plug = remember(car) { demoPlug(now) }) { LookAtCard(lookAt(live.scenario?.name, car), live.scenario?.name) }
+        HealthView(car, remember(car) { demoTrips(car, now) }, log, remember { CodeBook(context) }, now, demo = true, said = if (Analysis.covers(car)) remember { demoFeedback() } else null, plug = remember(car) { demoPlug(now) }) { LookAtCard(lookAt(live.scenario?.name, car), live.scenario?.name) }
         return
     }
     val settings = remember { AppSettings(context) }
@@ -92,7 +92,7 @@ fun HealthScreen(live: Runner.Live) {
 fun serviceFile(context: Context, car: CarProfile) = File(context.filesDir, "service-${car.id}.json")
 
 @Composable
-fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), hint: String = "", said: Feedback? = null, plug: List<PlugReading> = emptyList(), first: @Composable () -> Unit = {}) {
+fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), demo: Boolean = false, said: Feedback? = null, plug: List<PlugReading> = emptyList(), first: @Composable () -> Unit = {}) {
     val trends = remember(trips, Units.fahrenheit) { trendsOf(trips) }
     val history = remember(trips) { codeHistoryOf(trips) }
     var changes by remember { mutableIntStateOf(0) } // The service list was changed.
@@ -104,15 +104,15 @@ fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book:
     val byMiles = remember(changes, trips) { log.services.mapNotNull { service -> usedOf(service, miles?.miles, now)?.let { service.name to it } } }
     Page {
         first()
-        if (wear.isNotEmpty() || byMiles.isNotEmpty()) WearCard(wear, byMiles, hint)
-        if (eco.isNotEmpty()) EcoBoostCard(eco, hint)
-        if (said != null) AnalysisOverTrips(said)
-        Overview(trends, history, due, trips.size, hint)
+        if (wear.isNotEmpty() || byMiles.isNotEmpty()) WearCard(wear, byMiles)
+        if (eco.isNotEmpty()) EcoBoostCard(eco)
+        if (said != null) AnalysisOverTrips(said, demo)
+        Overview(trends, history, due, trips.size)
         ServicePart(log, miles, due, now) { changes++ }
         Section("Trends")
         if (trends.isEmpty()) Card { Dim("Nothing to compare yet. Every recorded trip adds to this.") }
         for (trend in trends.sortedByDescending { it.level }) TrendCard(trend)
-        if (trends.isNotEmpty()) Dim("The newest 3 to 5 trips against the first $FIRST_TRIPS. After a repair the change stays. " + (if (car === Cars.ANY) "Trips of different cars are mixed here. " else "") + "This shows change. It cannot say when a part will fail." + if (trends.any { "*" in it.metric.title }) " * Ford-only, not verified." else "")
+        if (trends.isNotEmpty()) Dim("The newest 3 to 5 trips against the first $FIRST_TRIPS. " + (if (car === Cars.ANY) "Trips of different cars are mixed here. " else "") + "It cannot say when a part will fail." + if (trends.any { "*" in it.metric.title }) " * Ford®-only, not verified." else "")
         BatteryCard(trips, plug)
         Section("Trouble codes over time")
         CodesOverTime(history, car, book)
@@ -133,23 +133,22 @@ internal fun LookAtCard(look: LookAt, scenario: String?) {
                 Text(step, Modifier.weight(1f), color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp)
             }
         }
-        Dim(if (many == 0) "SIMULATED. Swipe up on the Drive page for the next scenario." else "SIMULATED. Places to look, in this order. Early signs, not a diagnosis.")
+        Dim("Yours could be different.") // Nothing else: the owner's wish of 2026-12-29. The yellow bar above says that all of it is simulated.
     }
 }
 
 /** How far each part has moved from the first trips of this car. The owner's wish of 2026-12-27: to see the wear of the parts. */
 @Composable
-internal fun WearCard(parts: List<PartWear>, byMiles: List<Pair<String, Float>>, hint: String = "") {
+internal fun WearCard(parts: List<PartWear>, byMiles: List<Pair<String, Float>>) {
     val worst = parts.maxOfOrNull { it.level } ?: Level.NONE
     Card(colourOf(worst).takeIf { worst != Level.NONE }) {
         Heading(Signs.WRENCH, "Wear of the parts", if (parts.isEmpty()) "By mileage" else wearSummary(parts), if (parts.all { it.share == null }) Ink.cold else colourOf(worst))
-        if (hint.isNotEmpty()) Dim(hint)
         for (one in parts) WearRow(one)
         for ((name, used) in byMiles) Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             WearLine(signOf(name), name, "${(used * 100).roundToInt()} % of its interval", if (used >= 1) Ink.over else Ink.grey)
             Bar(used, if (used >= 1) Ink.over else Ink.grey)
         }
-        Dim("Signs of wear against your own first trips, not the life that is left. Brakes, tires and filters have no reading: enter them under Service.")
+        Dim("Compared with your own first trips. Not the life that is left. Brakes, tires and filters: enter them under Service.")
     }
 }
 
@@ -189,15 +188,14 @@ private fun signOf(part: WearPart): ImageVector = when (part) {
     WearPart.ALTERNATOR -> Signs.BOLT
 }
 
-/** What matters for a small turbo engine, the most urgent first. The states come from [ecoBoostCheck]. [hint]: that the trips are made up. */
+/** What matters for a small turbo engine, the most urgent first. The states come from [ecoBoostCheck]. */
 @Composable
-internal fun EcoBoostCard(lines: List<EcoLine>, hint: String = "") {
+internal fun EcoBoostCard(lines: List<EcoLine>) {
     val worst = lines.minOf { it.state }
     Card(colourOf(worst).takeIf { worst < EcoState.FINE }) {
         Heading(Signs.ENGINE, "EcoBoost check", ecoSummary(lines), colourOf(worst))
-        if (hint.isNotEmpty()) Dim(hint)
         for (line in lines) EcoRow(line)
-        Dim("Early signs, not a diagnosis. The limits are provisional. Tap a line for what it means and where to look first.")
+        Dim("Early signs, not a diagnosis. Tap a line for what it means and where to look first.")
     }
 }
 
@@ -245,7 +243,7 @@ private fun signOf(topic: EcoTopic): ImageVector = when (topic) {
 
 /** Is anything asking for attention? */
 @Composable
-private fun Overview(trends: List<MetricTrend>, history: CodeHistory, due: List<Due>, trips: Int, hint: String) {
+private fun Overview(trends: List<MetricTrend>, history: CodeHistory, due: List<Due>, trips: Int) {
     val open = history.seen.filter { it.inNewest }
     val asks = due.filter { it.level != Level.NONE }.map { Triple(signOf(it.service.name), "${it.service.name}: ${it.text.replaceFirstChar(Char::lowercase)}", it.level) } +
         trends.filter { it.level != Level.NONE }.map { Triple(signOf(it.metric), "${it.metric.title}: ${it.word.lowercase()}", it.level) } +
@@ -262,7 +260,6 @@ private fun Overview(trends: List<MetricTrend>, history: CodeHistory, due: List<
             }
         }
         for ((sign, text, how) in asks.sortedByDescending { it.third }) Line(text, "", colourOf(how), sign)
-        if (hint.isNotEmpty()) Dim(hint)
     }
 }
 

@@ -132,7 +132,7 @@ internal fun TripWindow(
                 before = sample
             }
             drawPath(path, Ink.dim.copy(alpha = .8f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
-            for (film in films) drawRect(if (film.kept == Kept.NO) Ink.cold else Ink.good, Offset(x(film.from), size.height - 5.dp.toPx()), Size(maxOf(x(film.to) - x(film.from), 2f), 5.dp.toPx()))
+            for (film in films) drawRect(Ink.cold, Offset(x(film.from), size.height - 5.dp.toPx()), Size(maxOf(x(film.to) - x(film.from), 2f), 5.dp.toPx()))
             for (one in moments) drawCircle(Ink.text, 2.5.dp.toPx(), Offset(x(one.at), 7.dp.toPx()))
             // What is not shown lies in the dark.
             val (from, to) = frame(x(window.start), x(window.stop), LEAST.toPx(), edge, edge + wide)
@@ -152,7 +152,7 @@ internal fun TripWindow(
             Text("${showTime(window.start)} to ${showTime(window.stop)}", color = Ink.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Dim("of ${showTime(end)}")
         }
-        Dim("Move the window, or pull its ends. Dots are moments" + if (films.isEmpty()) "." else ", blue is video, green is video that stays.")
+        Dim("Move the window, or pull its ends. Dots are moments" + if (films.isEmpty()) "." else ", blue is video.")
     }
 }
 

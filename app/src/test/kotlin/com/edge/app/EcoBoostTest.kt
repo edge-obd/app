@@ -159,7 +159,6 @@ class EcoBoostTest {
         }
         for (car in Cars.ALL.filter { it.ecoBoost }) assertEquals(car.name, EcoTopic.MISFIRES, ecoBoostCheck(car, demoTrips(car, 0)).single { it.state == EcoState.LOOK }.topic)
         assertTrue(demoTrips(Cars.EDGE, 0).all { it.id.startsWith("Demo_") })
-        assertTrue(demoFeedback().text.startsWith("SIMULATED"))
     }
 
     @Test fun `no line promises or predicts`() {

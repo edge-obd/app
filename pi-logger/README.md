@@ -8,7 +8,7 @@ A Raspberry Pi in place of the phone. It records every drive through the OBDLink
 
 ## What is done
 
-- Records 28 readings: the standard ones plus Ford's own, such as transmission temperature, converter slip and the fuel pressure target.
+- Records 28 readings: the standard ones plus the car's own, such as transmission temperature, converter slip and the fuel pressure target.
 - Starts a trip when the car answers and ends it when the car goes to sleep, or after 10 minutes with the key on and the engine off.
 - Between trips it only measures the battery voltage through the adapter, so the car can sleep. Parked for 10 minutes it slows down. Parked for 48 hours, or with the battery under 12.1 V for 10 minutes, it shuts down.
 - Pulling the power costs about the last 5 seconds. The trip is finished at the next start.
@@ -62,7 +62,7 @@ Running it again updates the logger and keeps settings and trips.
 
 You want "Adapter answers".
 
-**First time in the car:** parked, key on, the same check. Only one program can use the adapter at a time. `ford_reads = no` in `/etc/edge-logger/edge.ini` leaves out Ford's own readings.
+**First time in the car:** parked, key on, the same check. Only one program can use the adapter at a time. `ford_reads = no` in `/etc/edge-logger/edge.ini` leaves out Ford® readings.
 
 The web page is at `http://<name or address of the Pi>:8080`. Anybody on the same network can open it.
 
@@ -94,4 +94,4 @@ Trips have the same CSV format as the app's. [FRESHMASK](../docs/ARCHITECTURE.md
 
 ## Licence
 
-© 2026 Revapple Labs, [MIT](../LICENSE). `serial/` is pySerial by Chris Liechti under the [BSD licence](LICENSE.pyserial.txt). The codes for Ford's own readings come partly from [OBDb](https://github.com/OBDb/Ford) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): that table stays under those terms. No warranty, and at your own risk: [terms of use](../docs/TERMS_OF_USE.md).
+© 2026 Revapple Labs, [MIT](../LICENSE). `serial/` is pySerial by Chris Liechti under the [BSD licence](LICENSE.pyserial.txt). The codes for Ford® readings come partly from [OBDb](https://github.com/OBDb/Ford) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): that table stays under those terms. No warranty, and at your own risk: [terms of use](../docs/TERMS_OF_USE.md).

@@ -104,6 +104,8 @@ class ScreenPictureTest {
         for ((name, size, drive) in listOf(
             Triple("upright-zones", "w411dp-h891dp-xxhdpi", hot), Triple("sideways-zones", "w800dp-h360dp-land-xhdpi", hot), Triple("small-zones", "w360dp-h640dp-xhdpi", hot),
             Triple("upright-calm", "w360dp-h800dp-xhdpi", calm), Triple("sideways-calm", "w800dp-h360dp-land-xhdpi", calm),
+            // For the Guide: every part it explains can be seen.
+            Triple("guide-drive", "w360dp-h800dp-xhdpi", calm.copy(oil = Reading(84.0, unproven = true), oilEstimated = true, boostMost = 118.0, misfires = Reading(3.0), misfiresBy = listOf(0, 3, 0, 0), slip = Reading(45.0))),
             Triple("sideways-same", "w800dp-h360dp-land-xhdpi", calm.copy(oil = Reading(79.0, unproven = true), oilEstimated = true)),
         )) {
             RuntimeEnvironment.setQualifiers(size)
@@ -186,7 +188,7 @@ class ScreenPictureTest {
     /** Everything that can be off, off and on, and the pages in °F and miles. */
     @Test fun unitsAndWhatIsOff() {
         try {
-            page("off", "w360dp-h200dp-xhdpi") { Page { Card { Heading(Signs.CAMERA, "Dashcam", "Off. Films the road while the car drives", Ink.good, off = true); Heading(Signs.CAMERA, "Dashcam", "Films when the car drives.", Ink.good) } } }
+            page("off", "w360dp-h330dp-xhdpi") { Page { DashcamSoon(); Card { Heading(Signs.CAMERA, "Dashcam", "Off. Films the road while the car drives", Ink.good, off = true); Heading(Signs.CAMERA, "Dashcam", "Films when the car drives.", Ink.good) } } }
             val csv = simulatedTrip(File(System.getProperty("java.io.tmpdir"), "units-picture"), Cars.EDGE)
             val graphs = Graphs.ofTrip(Guides.EDGE)
             val samples = samplesOf(csv, Cars.EDGE, graphs)
@@ -369,8 +371,7 @@ class ScreenPictureTest {
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         screen.get().setContent {
             val moments = listOf(Moment(12.0, "Engine started", "coolant 12 °C", Signs.ENGINE), Moment(95.0, "Strong acceleration", "6 s, boost up to 14.2 PSI, 4200 rpm", Signs.GAUGE), Moment(140.0, "Hard stop", "16 km/h slower each second", Signs.CAR, 2))
-            val films = listOf(Film(File("none"), "t", 60.0, 120.0, Kept.NO), Film(File("none"), "t", 120.0, 180.0, Kept.JOLT))
-            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CompositionLocalProvider(LocalInspectionMode provides true) { ReportView(report, graphs, samples, moments, films, remember { Look(95.0) }) } } }
+            EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { CompositionLocalProvider(LocalInspectionMode provides true) { ReportView(report, graphs, samples, moments, emptyList(), remember { Look(95.0) }) } } }
         }
         waitFor(1) { false }
         picture(screen.get().window.decorView, "report")
@@ -415,7 +416,7 @@ class ScreenPictureTest {
         settings.learn(LiveState(Phase.RECORDING, car = Cars.EDGE, foundName = "2017 Ford Edge 2.0L EcoBoost"))
         for (ratio in listOf(4.584, 2.964, 1.912)) settings.learn(LiveState(Phase.RECORDING, car = Cars.EDGE, foundName = "2017 Ford Edge 2.0L EcoBoost", latest = mapOf("221E19" to ratio)))
         val found = card("car-found")
-        assertTrue("$found", "Found: 2017 Ford Edge 2.0L EcoBoost" in found && "Engine: 2.0L EcoBoost, turbo inline 4, second generation" in found && "Transmission: 6F35, 6-speed automatic. Its gears fit" in found)
+        assertTrue("$found", "Found: 2017 Ford® Edge 2.0L EcoBoost" in found && "Engine: 2.0L EcoBoost, turbo inline 4, second generation" in found && "Transmission: 6F35, 6-speed automatic. Its gears fit" in found)
         assertEquals("the car we drive needs no warning", 0, warned(found))
 
         settings.learn(LiveState(Phase.RECORDING, car = Cars.ANY, typeUnknown = true))
@@ -427,7 +428,7 @@ class ScreenPictureTest {
 
         settings.pick(Cars.EDGE20)
         val picked = card("car-picked")
-        assertTrue("$picked", "Ford Edge 2.0L, 2015 to 2018" in picked && picked.none { it.startsWith("Found") || it.startsWith("Your car") })
+        assertTrue("$picked", "Ford® Edge 2.0L, 2015 to 2018" in picked && picked.none { it.startsWith("Found") || it.startsWith("Your car") })
         assertEquals(1, warned(picked))
     }
 
@@ -471,6 +472,20 @@ class ScreenPictureTest {
         }
         page("tour-small", "w360dp-h560dp-xhdpi") { TourScreen(Cars.RAV4, LEAVES.indexOfFirst { it.gauge.name == "Misfires" }, 1f, plays = false) {} }
         page("tour-banner", "w360dp-h60dp-xhdpi") { SimulatedBanner(false, "Transmission slips", {}, {}) }
+    }
+
+    /** What a tap on each gauge opens, for the Edge both ways round and for the other kinds of cars. All parts have a number and words. */
+    @Test fun everyGaugeExplainsItself() {
+        val cars = listOf(Cars.EDGE, Cars.ECO27, Cars.RAV4, Cars.SAAB)
+        for (car in cars) for ((name, size) in listOf("" to "w360dp-h780dp-xhdpi", "-side" to "w800dp-h336dp-land-xhdpi")) if (car === Cars.EDGE || name.isEmpty()) {
+            val guide = Guides.of(car)
+            for (ask in guide.dials.map { Ask(it) } + List(3) { Ask(small = it) }) {
+                val all = explain(ask, guide)
+                page("explain$name-${car.id}-${ask.dial?.name?.lowercase() ?: ask.small}", size) { ExplainScreen(ask, guide) {} }
+                assertTrue("${car.name} ${all.title}", all.title in said && all.marks.isNotEmpty() && all.spans.isNotEmpty() && all.more.isNotEmpty())
+                for (mark in all.marks) assertTrue("${car.name} ${mark.name}", mark.name in said)
+            }
+        }
     }
 
     /** What comes back from the analysis, on its three pages. */

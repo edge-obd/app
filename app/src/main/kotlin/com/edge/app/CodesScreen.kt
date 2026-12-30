@@ -258,7 +258,7 @@ private fun TestResults(tests: SelfTests?, busy: Boolean, car: CarProfile, book:
         }
         if (idle.isNotEmpty()) Dim("Not run since the car's memory was cleared: ${idle.joinToString { testName(car, it) }}.")
         if (tests.unread.isNotEmpty()) Dim("Asked, but no readable answer: ${tests.unread.joinToString(transform = ::monitorName)}.")
-        Dim("Names from Ford's public tables for other model years. A result outside its limit is not yet a trouble code.")
+        Dim("Names from public Ford® tables for other model years. A result outside its limit is not yet a trouble code.")
     }
 }
 

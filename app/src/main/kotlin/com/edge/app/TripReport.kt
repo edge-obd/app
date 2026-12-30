@@ -273,7 +273,7 @@ fun reportOf(csv: File, guide: CarGuide = Guides.ofTrip(csv.name)): TripReport =
     if (guide.ownReadings || trans.max != null) findings += if (trans.max == null) Finding("Transmission", "Not recorded.") else Finding(
         "Transmission",
         "Highest ${Units.heat(trans.max)}." + (if (transWatch > 0) " At ${Units.heat(limits.transWatch)} or more for ${showTime(transWatch)}." else "") +
-            (if (guide.ownReadings && (trans.max ?: 0.0) > TRANS_TESTED) " Above ${Units.heat(TRANS_TESTED)} is hotter than Ford's own test range. From ${Units.heat(130.0)} on, stop and let it cool." else ""),
+            (if (guide.ownReadings && (trans.max ?: 0.0) > TRANS_TESTED) " Above ${Units.heat(TRANS_TESTED)} is hotter than the maker's own test range. From ${Units.heat(130.0)} on, stop and let it cool." else ""),
         hot(transOver, transWatch),
         if (hot(transOver, transWatch) != Level.NONE) guide.partsFor(Sign.TRANS_HOT) else null,
     )

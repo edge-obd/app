@@ -1,0 +1,35 @@
+name: Something does not work
+description: The app crashes, shows something wrong, or does not do what the guide says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Please post no identification number (VIN), number plate, name, place, adapter serial number, key or trip file. Look at a screenshot before you add it.
+
+        A security hole does not belong here: [report it privately](https://github.com/edge-obd/app/security).
+  - type: textarea
+    id: what
+    attributes: {label: "What happened?", description: "And what did you expect instead?"}
+    validations: {required: true}
+  - type: textarea
+    id: how
+    attributes: {label: "How to see it again", placeholder: "1. Settings, Start demo\n2. Swipe up twice\n3. ..."}
+    validations: {required: true}
+  - type: dropdown
+    id: demo
+    attributes:
+      label: "Does it happen in the demo too?"
+      options: ["Yes", "No, only with a car", "Not tried"]
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: "Edgetastic version", description: "At the top of Settings.", placeholder: "0.11.6"}
+    validations: {required: true}
+  - type: input
+    id: phone
+    attributes: {label: "Phone and Android version", placeholder: "Samsung Galaxy A12, Android 12"}
+    validations: {required: true}
+  - type: input
+    id: car
+    attributes: {label: "Car, engine and adapter, if it happens with a car"}

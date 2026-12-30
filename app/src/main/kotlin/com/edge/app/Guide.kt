@@ -43,42 +43,34 @@ internal class PageGuide(
 internal val GUIDE = listOf(
     PageGuide(Signs.GAUGE, "Drive", "The gauges, for a short look", R.drawable.guide_drive, listOf(
         Mark(.06f, .03f, "Coolant on the needle. Oil outside and transmission inside as bars. Blue is cold, green is good, red is too hot."),
-        Mark(.38f, .37f, "Boost: the needle is what the engine has, the pointer at the rim what it requests, the white line the most of this drive. Inside: slip of the transmission. A short green bar at the top is good."),
+        Mark(.32f, .36f, "Boost: the needle is what the engine has, the pointer at the rim what it requests, the white line the most of this drive. Inside: converter slip. A short green bar at the top is good."),
         Mark(.06f, .72f, "Fuel trim. Near 0 is good. The outside pointer is the long-term trim, the fill of the light bar the actual rail pressure, the white line the requested one."),
         Mark(.77f, .07f, "Total load of engine, transmission, turbo and alternator, calculated. The ring is the last 30 minutes, brighter and longer for more. Blue is cold, gray is all warm: ready for strong acceleration."),
         Mark(.12f, .385f, "Misfires. One bar per cylinder. On the ring: when they happened."),
         Mark(.77f, .77f, "Battery. The ring is its voltage over 30 minutes, the bar inside the estimated charge."),
-    ), "Yellow comes early, to give you time before a check engine light. While the car moves only this page is there. Do not read it while you drive.", wide = .74f),
+    ), "In the demo, tap a gauge and it explains itself. While the car moves only this page is there. Do not read it while you drive.", wide = .74f),
     PageGuide(Signs.CHART, "Readings", "Live graphs", R.drawable.guide_readings, listOf(
-        Mark(.93f, .06f, "The number now, and the lowest and highest below it."),
-        Mark(.93f, .55f, "Blue is what the car does, orange what it wants. Lines that part tell more than one high number."),
+        Mark(.23f, .16f, "The number now, and the lowest and highest below it."),
+        Mark(.93f, .55f, "On Boost and Fuel rail blue is what the car does, orange what it requests. Lines that part tell more than one high number."),
     ), "A dash means the car did not answer. A value is never guessed."),
     PageGuide(Signs.ROAD, "Trips", "Every recorded drive", R.drawable.guide_trips, listOf(
-        Mark(.50f, .032f, "What stood out. Tap one to go to that moment."),
-        Mark(.5f, .43f, "The whole trip. Move the window or pull its ends."),
-        Mark(.93f, .75f, "The same graphs as on Readings. Tap or hold and move, and all of them and the video follow."),
-    ), "Share sends the data, the video or both. Older drives that are safe in the cloud are archived: one line at the end shows them."),
+        Mark(.50f, .042f, "What stood out. Tap one to go to that moment."),
+        Mark(.5f, .423f, "The whole trip. Move the window or pull its ends."),
+        Mark(.93f, .80f, "The same graphs as on Readings. Tap or hold and move, and all of them follow."),
+    ), "Share hands the trip to an app you pick. Older drives that are safe in the cloud are archived: one line at the end shows them."),
     PageGuide(Signs.PULSE, "Health", "How the car changes over months", R.drawable.guide_health, listOf(
-        Mark(.52f, .045f, "What service is due. Enter the mileage and past services."),
-        Mark(.24f, .737f, "Each dot is a trip. The green band is where it used to be."),
+        Mark(.70f, .269f, "What service is due. Enter the mileage and past services."),
+        Mark(.62f, .855f, "Each dot is a trip. The green band is where it used to be."),
     ), "It shows change. It cannot say when a part will fail."),
-    PageGuide(Signs.ENGINE, "EcoBoost check", "On top of Health, for Ford's EcoBoost engines", R.drawable.guide_drive, listOf(
-        Mark(.38f, .37f, "Boost and fuel pressure: what the engine asks for against what arrives."),
-        Mark(.12f, .385f, "Misfires by cylinder, also after a cold start. The same one again and again: check the coolant level with the engine cold."),
-        Mark(.06f, .72f, "Fuel trim and knock before and after each fill-up. It is still learning what gas does."),
-        Mark(.06f, .03f, "Coolant, oil and transmission heat. No reading shows the coolant level."),
-        Mark(.77f, .77f, "Battery charge from trip to trip."),
-    ), "The dials show this moment, the check compares your trips. Red is for what to look at first. It cannot say that an engine is fine.", wide = .74f),
     PageGuide(Signs.WARNING, "Codes", "Trouble codes, read only", R.drawable.guide_codes, listOf(
         Mark(.93f, .06f, "Read codes while parked, with the ignition or engine on."),
         Mark(.42f, .466f, "What the code means and how urgent it is."),
         Mark(.42f, .653f, "Where to look first."),
     ), "Code history shows what came up and how it ended: still there, went away by itself, or cleared. The app can never clear a code or change anything in the car."),
-    PageGuide(Signs.COG, "Settings", "Recording, adapter, dashcam, units", R.drawable.guide_settings, listOf(
-        Mark(.42f, .245f, "Auto drive records by itself. Leave the phone and the adapter in the car."),
-        Mark(.52f, .768f, "Dashcam: films while the car drives, without sound. The video stays on this phone unless you share it."),
-        Mark(.45f, .919f, "Demo: a simulated car. On Drive swipe up or down for scenarios."),
-    ), "EDGE-OBD analysis sends finished trips without your name. You can turn it off at any time. Video is never sent."),
+    PageGuide(Signs.COG, "Settings", "Recording, adapter, units", R.drawable.guide_settings, listOf(
+        Mark(.36f, .204f, "Auto drive records by itself. Leave the phone and the adapter in the car."),
+        Mark(.42f, .916f, "Demo: a simulated car. On Drive swipe up or down for scenarios."),
+    ), "EDGE-OBD analysis sends finished trips without your name. You can turn it off at any time."),
 )
 
 @Composable

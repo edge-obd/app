@@ -41,7 +41,7 @@ import kotlin.math.sin
 internal val AI_SAYS = listOf(
     "Boost now builds half a second later than last month. Look at the intake hoses first.",
     "Fuel trim climbs only on hills, together with a falling rail pressure. That points to fuel, not to air.",
-    "Coolant, battery and gearbox: steady for 40 trips. Nothing to do.",
+    "Coolant, battery and transmission: steady for 40 trips. Nothing to do.",
 )
 private const val EACH_MS = 7000
 

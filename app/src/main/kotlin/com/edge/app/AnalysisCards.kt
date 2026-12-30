@@ -109,7 +109,7 @@ internal fun AnalysisOfNewest(all: Feedback, date: (String) -> String?, open: (S
 
 /** Health: does the gap grow from trip to trip, and what would be noticed. */
 @Composable
-internal fun AnalysisOverTrips(all: Feedback) = Fold(Signs.SPARK, all.title, NAME, colourOf(all.say), edge = if (all.say == Say.LOOK) Ink.watch else null, always = {
+internal fun AnalysisOverTrips(all: Feedback, demo: Boolean = false) = Fold(Signs.SPARK, all.title, NAME, colourOf(all.say), edge = if (all.say == Say.LOOK) Ink.watch else null, always = {
     Text(all.text, color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
     val gaps = all.trips.mapNotNull { it.gap }.take(20).reversed()
     if (gaps.size > 1) {
@@ -123,7 +123,7 @@ internal fun AnalysisOverTrips(all: Feedback) = Fold(Signs.SPARK, all.title, NAM
     if (all.exam.isNotEmpty()) {
         Dim("What it would notice today")
         for (one in all.exam) Line(one.fault, one.from?.let { size(it, one.unit) } ?: "needs more drives", if (one.from == null) Ink.dim else Ink.text)
-        Dim("SIMULATED: made-up faults put into your own drives. It gets sharper with every trip you record.")
+        if (!demo) Dim("SIMULATED: made-up faults put into your own drives. It gets sharper with every trip you record.")
     }
 }
 

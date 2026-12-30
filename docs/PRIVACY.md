@@ -8,7 +8,7 @@ Version 4, 29 December 2026. Edgetastic and EDGE-OBD are published by **Revapple
 
 - your trips: what the car reported, trouble codes, date and time. If you share, the readings of drives older than the newest 10 are cleared here once your folder in the cloud holds them, and are fetched from there when you open one. Settings, *Archive older drives*, turns that off
 - the battery voltage of the parked car, asked of the adapter about once an hour while the phone is near it. It stays on this phone
-- dashcam videos, if you turn the dashcam on. They have no sound. The oldest go when the room you allow for them is full
+- dashcam videos from versions before 0.11.6, until you delete them or their trip. This version does not film
 - your settings. Keys are kept encrypted
 
 The app does not ask for your location, your contacts or your name. Android's cloud backup is off for all of it. Delete trips in the app, or everything by removing the app.
@@ -18,7 +18,7 @@ The app does not ask for your location, your contacts or your name. Android's cl
 When a recording starts, the app can ask the car for its identification number. It needs it for one thing only: to find out which car this is, so that it asks the right questions and shows the right gauges.
 
 - It happens on your phone. The app checks that the number arrived whole, uses the part that says make, model, engine and year, and drops the number at once.
-- What is kept is the kind of car, for example "2017 Ford Edge 2.0L".
+- What is kept is the kind of car, for example "2017 Ford® Edge 2.0L".
 - The number itself is **never saved, never shown, never written into a trip or a log, and never sent** to us or to anybody else.
 - If you pick your car by hand in Settings, the app does not ask for it.
 
@@ -27,7 +27,6 @@ When a recording starts, the app can ask the car for its identification number. 
 | Permission | Why |
 |---|---|
 | USB, Bluetooth | to talk to the adapter |
-| Camera | only for the dashcam, only if you turn it on |
 | Notifications | to show that a recording runs |
 | Start with the phone, run in the background | to record by itself when you drive |
 | Internet and network | only for sending that you turned on, for the laptop on your own Wi-Fi, for signing up for news, and to look for a new version |
@@ -51,7 +50,7 @@ The first four only if you say so. The last one is on until you switch it off.
 
 What is stored, for what, what "anonymized" means here and how to delete it: [cloud terms](TERMS.md). We use the trips to look for better ways to see failures coming.
 
-**A model looks at the drives you share.** It is a computer program that learns from drives. For the 2017 Ford Edge it goes through each new one and writes an answer: what was usual and what stood out. The answer lies next to your trips in the cloud, under the same random name, and your phone fetches it. Shared drives of every car can be used to teach such models. They can be wrong, and nothing is decided about you.
+**A model looks at the drives you share.** It is a computer program that learns from drives. For the 2017 Ford® Edge it goes through each new one and writes an answer: what was usual and what stood out. The answer lies next to your trips in the cloud, under the same random name, and your phone fetches it. Shared drives of every car can be used to teach such models. They can be wrong, and nothing is decided about you.
 
 The ground for all of this is your consent, and you can take it back at any time in the app. The companies that carry the data for us are Cloudflare (receives it) and GitHub (stores it, and its computers run the model). Their computers can be in the United States and in other countries. Trips stay until you delete them or we end the cloud altogether.
 

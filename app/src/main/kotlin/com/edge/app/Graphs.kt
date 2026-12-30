@@ -27,15 +27,15 @@ private val ENGINE = Graph("Engine speed", "rpm", 0, 1000.0, Trace("Engine") { _
 private val SPEED = Graph("Road speed", "km/h", 0, 20.0, Trace("Speed") { _, d -> d.speed })
 private val SPARK = Graph("Spark timing", "°", 0, 20.0, Trace("Before top center") { _, d -> d.spark })
 
-private val SLIP = Graph("Converter slip", "rpm", 0, 100.0, Trace("Slip") { _, d -> d.slip.value }, Trace("Target") { _, d -> d.slipTarget })
+private val SLIP = Graph("Converter slip", "rpm", 0, 100.0, Trace("Slip") { _, d -> d.slip.value }, Trace("Requested") { _, d -> d.slipTarget })
 private val VOLTS = Graph("Voltage", "V", 1, 2.0, Trace("Battery") { _, d -> d.volts })
 
 /** Nine or ten readings for each car, the most telling ones first. */
 object Graphs {
     val EDGE = listOf(
         Graph("Temperatures", "°C", 0, 20.0, COOLANT, TRANSMISSION),
-        Graph("Boost", "PSI", 1, 6.0, Trace("Boost") { _, d -> psi(d.boost) }, Trace("Target") { _, d -> psi(d.boostTarget) }),
-        Graph("Fuel rail", K_PSI, 2, .6, Trace("Pressure") { _, d -> kpsi(d.rail.value) }, Trace("Target") { _, d -> kpsi(d.railTarget.value) }),
+        Graph("Boost", "PSI", 1, 6.0, Trace("Boost") { _, d -> psi(d.boost) }, Trace("Requested") { _, d -> psi(d.boostTarget) }),
+        Graph("Fuel rail", K_PSI, 2, .6, Trace("Pressure") { _, d -> kpsi(d.rail.value) }, Trace("Requested") { _, d -> kpsi(d.railTarget.value) }),
         TRIM, LOAD, ENGINE, SPEED,
     )
 

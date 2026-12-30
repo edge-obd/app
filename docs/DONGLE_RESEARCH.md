@@ -38,7 +38,7 @@ How to read the marks:
 | [Waveshare ESP32-S3-RS485-CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm) | ESP32-S3R8, 16 MB flash, 8 MB PSRAM | No plug. 7 to 36 V input | One isolated CAN, one isolated RS485 |
 | [Autosport Labs ESP32-CAN-X2](https://wiki.autosportlabs.com/ESP32-CAN-X2) | ESP32-S3, 8 MB flash [S], 8 MB PSRAM | No plug. 6 to 20 V, 40 V maximum | One CAN on the S3, one on an MCP2515 |
 | Plain S3 board, transceiver, converter | ESP32-S3 | Only if we add plug and converter | One classic CAN, 11 and 29 bit |
-| [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) (USB adapter, no ESP32) | Not stated | Yes, 8 to 30 V | CAN, KWP2000, ISO 9141-2, J1850 VPW and PWM, Ford MS-CAN |
+| [OBDLink EX](https://www.obdlink.com/products/obdlink-ex/) (USB adapter, no ESP32) | Not stated | Yes, 8 to 30 V | CAN, KWP2000, ISO 9141-2, J1850 VPW and PWM, Ford® MS-CAN |
 | [OBDLink MX+](https://www.obdlink.com/products/obdlink-mxp/) (Bluetooth adapter, no ESP32) | Not stated | Yes | All legislated OBD2 protocols, MS-CAN, single-wire CAN |
 
 SparkFun sells the Macchina A0; no separate SparkFun ESP32 dongle. CANable is a USB-to-CAN

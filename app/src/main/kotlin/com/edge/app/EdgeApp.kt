@@ -2,6 +2,11 @@ package com.edge.app
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -176,10 +181,20 @@ internal fun Pages(
     val tour = { touring = true }
     // Only where a finger does it: on the Drive page.
     val swipe: ((Int) -> Unit)? = if (live.scenes > 1 && pager.targetPage == 0) Runner::slide else null
+    // In the demo a tap on a gauge lights it up and then opens all about it.
+    var askedFor by rememberSaveable(live.car) { mutableIntStateOf(-1) }
+    var telling by remember { mutableStateOf(askedFor >= 0) }
+    val asking = remember(live.car) { Asking { askedFor = it.code } }.takeIf { live.demo && pager.settledPage == 0 }
+    LaunchedEffect(live.demo) { if (!live.demo) askedFor = -1 }
+    LaunchedEffect(askedFor, asking) {
+        asking?.chosen = Ask.of(askedFor)
+        if (askedFor >= 0 && !telling) delay(CHOSEN_MS)
+        telling = askedFor >= 0
+    }
     val glass = remember { Glass() }
     LaunchedEffect(glass.turns) { if (glass.turns > 0) glass.spin() }
     LaunchedEffect(pager.settledPage) { if (pager.settledPage != 0) glass.forget() }
-    CompositionLocalProvider(LocalTurn provides phoneTurn(), LocalGlass provides glass) {
+    CompositionLocalProvider(LocalTurn provides phoneTurn(), LocalGlass provides glass, LocalAsking provides asking) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val sideways = maxWidth > maxHeight
             val single = inOneRow(Guides.of(shown.car), maxWidth - SIDE, maxHeight)
@@ -191,7 +206,7 @@ internal fun Pages(
                 HorizontalPager(pager, modifier, userScrollEnabled = !moving, key = { Screen.entries[it] }) { page ->
                     // The page next to this one is already built during a slide. It must not act until it is the one in view.
                     val here by remember(page) { derivedStateOf { pager.settledPage == page } }
-                    Box(Modifier.fillMaxSize().then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide) else Modifier)) {
+                    Box(Modifier.fillMaxSize().then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide).then(asking?.let { Modifier.listens(it) } ?: Modifier) else Modifier)) {
                         when (Screen.entries[page]) {
                             Screen.DRIVE -> DriveScreen(shown, stale, adapter, actions, strip = !sideways) { go(Screen.SETTINGS) }
                             Screen.TRIPS -> TripsScreen(live, here)
@@ -204,7 +219,7 @@ internal fun Pages(
                 }
             }
             if (!sideways) Column(Modifier.fillMaxSize()) {
-                if (live.demo) SimulatedBanner(false, sceneOf(live), tour, swipe)
+                if (live.demo) SimulatedBanner(false, sceneOf(live), tour, swipe, asks = pager.targetPage == 0)
                 pages(Modifier.weight(1f).fillMaxWidth())
                 if (!moving) Box(Modifier.onSizeChanged { tabs = it.height }) { BottomTabs(pager, go) }
                 // At each stop the names come back. Their room is kept, or the dials would jump each time.
@@ -215,7 +230,7 @@ internal fun Pages(
                 val strip = @Composable {
                     // The strip stands still while the pages slide.
                     Column(Modifier.width(SIDE).fillMaxHeight()) {
-                        if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe)
+                        if (live.demo) SimulatedBanner(true, sceneOf(live), tour, swipe, asks = pager.targetPage == 0)
                         if (pager.targetPage == 0) DriveStrip(shown, stale, adapter, actions, Modifier.weight(1f), !single) { go(Screen.SETTINGS) } else Spacer(Modifier.weight(1f))
                         if (!moving) SideTabs(Screen.entries[pager.targetPage], go)
                     }
@@ -224,9 +239,18 @@ internal fun Pages(
                 key("pages") { pages(Modifier.weight(1f).fillMaxHeight()) }
                 if (!before) strip()
             }
+            // It fades away with what it said last.
+            var last by remember { mutableStateOf<Ask?>(null) }
+            Ask.of(askedFor)?.let { last = it }
+            AnimatedVisibility(telling && live.demo && askedFor >= 0, enter = fadeIn(tween(220)) + scaleIn(tween(220), .92f), exit = fadeOut(tween(160))) {
+                last?.let { ExplainScreen(it, Guides.of(live.car)) { askedFor = -1 } }
+            }
         }
     }
 }
+
+/** How long a chosen gauge is seen lit up before its words lie over it. */
+private const val CHOSEN_MS = 380L
 
 /** How high the names of the pages are, until they were seen once. */
 private val TABS = 48.dp

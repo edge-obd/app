@@ -12,7 +12,7 @@ Your drives are used to build better ways to see a failure coming, for your car 
 
 ## A model looks at them and answers
 
-- **It looks:** a model, which is a computer program that learns from drives, goes through the drives you share. So far it answers for the 2017 Ford Edge only.
+- **It looks:** a model, which is a computer program that learns from drives, goes through the drives you share. So far it answers for the 2017 Ford® Edge only.
 - **It answers:** what was usual on the drive and what stood out. The answer is stored under the random name of your folder, and your phone fetches it. Nothing of this runs on your phone.
 - **It learns:** your drives are used to teach this model and later ones, also for other cars like yours.
 - **It can be wrong.** It can miss a fault or see one that is not there. It is a hint where to look, never a diagnosis and never a failure date.
@@ -23,7 +23,7 @@ One packed file for each drive. **Drives that are already on the phone go too**,
 
 - what the car reported over time: engine speed, road speed, temperatures, pressures, fuel trims, voltages and so on
 - trouble codes and the car's own test results
-- which kind of car it is, for example "Ford Edge 2.0 EcoBoost"
+- which kind of car it is, for example "Ford® Edge 2.0 EcoBoost"
 - the day of the drive, without the time
 
 ## What is taken out before it leaves the phone

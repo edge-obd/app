@@ -103,6 +103,6 @@ When it is done, you can switch *USB debugging* off again and [start the app](#s
 
 **Edgetastic cannot be installed on an iPhone or iPad.** Please do not trust a page that offers it.
 
-The part that reads the car could mostly be used again. The screens, recording in the background and the dashcam would have to be written anew. It would also need another adapter, with Bluetooth LE or Wi-Fi, because ordinary iPhone apps cannot use USB serial adapters like the one used here.
+The part that reads the car could mostly be used again. The screens and recording in the background would have to be written anew. It would also need another adapter, with Bluetooth LE or Wi-Fi, because ordinary iPhone apps cannot use USB serial adapters like the one used here.
 
 Nobody is working on it now. First the Android version has to prove itself on real drives. If you write iPhone apps and want to start one, [write to us at GitHub](https://github.com/edge-obd/app/issues).

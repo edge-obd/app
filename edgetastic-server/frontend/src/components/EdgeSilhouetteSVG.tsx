@@ -152,7 +152,7 @@ const EdgeSilhouetteSVG: React.FC<EdgeSilhouetteSVGProps> = ({
     <div className="sil-card">
       <div className="sil-head">
         <div>
-          <strong>Ford Edge · Where the sensors sit</strong>
+          <strong>Ford® Edge · Where the sensors sit</strong>
           <div className="small muted">Tap any sensor pin to highlight its graph</div>
         </div>
         <div className="sil-state-badges">

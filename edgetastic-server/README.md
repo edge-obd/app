@@ -1,6 +1,6 @@
 # Edgetastic Server
 
-The analysis program for your computer. It takes the drives the Edgetastic app recorded, shows how the readings move together, and compares every new drive with your car's own past.
+A development platform for working with your own data. It takes the drives the Edgetastic app recorded, shows how the readings move together, compares every new drive with your car's own past, and is open for you to change: rules, readings and pages.
 
 It runs on your own computer only. Your drives are not sent anywhere.
 
@@ -38,10 +38,12 @@ The first start fetches the Python parts it needs. Then your browser opens the p
 
 - Its warnings come from repair knowledge. They are hints where to look, not a diagnosis.
 - No failure dates and no learned model.
-- Made for the 2017 Ford Edge 2.0L first. Other cars show only the readings they share with it.
+- Rules and drawing are made for the Ford® Edge 2.0L. Other cars show the readings they share with it.
 - Drives have to be added by hand.
 
-## For people who write code
+## Build on it
+
+Good places to start: `limits.py` holds what is usual, `trends.py` compares drives, and `replay/` finds events in one drive. Change a rule, add your drives and look at what it says. Then [send us what works](../CONTRIBUTING.md).
 
 | Folder | What |
 |---|---|

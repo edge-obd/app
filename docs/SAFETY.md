@@ -13,7 +13,7 @@ A gauge display is made for a short look, like any gauge in the car, and it is a
 The car must never notice more than a few questions.
 
 1. **A fixed list per car.** It spells out every request that car can ever be sent. Anything else is refused before it leaves the phone. No screen, setting or file can add to it.
-2. **Reads only.** Standard readings, trouble codes and what was saved with them, the car's own test results, and the identification number. On the Ford Edge 2.0L of 2015 to 2018 also a fixed set of Ford's own readings. No clearing, no control, no reset, no writing, no programming.
+2. **Reads only.** Standard readings, trouble codes and what was saved with them, the car's own test results, and the identification number. On the Ford® Edge 2.0L of 2015 to 2018 also a fixed set of Ford® readings. No clearing, no control, no reset, no writing, no programming.
 3. **Lost characters are planned for.** A busy adapter can drop the first characters of a command. Then a harmless question can arrive as another one, in the worst case as "clear the codes". So every permitted request is checked for what can be left of it. Several useful readings are left out for that reason alone.
 4. **After any missed or damaged answer the app stops.** Nothing goes to the car until the adapter has said again who it is and has been set up again.
 5. **Damaged answers are thrown away.** Length, order and check numbers must fit. A value that cannot be trusted is not shown and never guessed. On the Drive page the last good value stays until a newer one comes, and turns gray when that takes long.

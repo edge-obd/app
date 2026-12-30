@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question
+    url: https://github.com/edge-obd/app/discussions
+    about: Ask here when it is neither a bug nor an idea.
+  - name: Security hole
+    url: https://github.com/edge-obd/app/security
+    about: Please report it privately.

@@ -319,7 +319,7 @@ private fun isThere(trip: Trip, inCloud: List<CloudTrip>?) = trip.cloud?.state =
 
 @Composable
 internal fun CloudCard(trip: CloudTrip, open: () -> Unit, delete: () -> Unit) = Card {
-    Heading(Signs.CLOUD, titleOf(trip), listOfNotNull(trip.car.name.takeIf { trip.car !== Cars.EDGE }, "${maxOf(1, trip.bytes / 1000)} kB").joinToString(", "), Ink.good)
+    Heading(Signs.CLOUD, titleOf(trip), listOfNotNull(trip.car.name.marked().takeIf { trip.car !== Cars.EDGE }, "${maxOf(1, trip.bytes / 1000)} kB").joinToString(", "), Ink.good)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Quiet("Open", onClick = open)
         Quiet("Delete", Ink.over, onClick = delete)
@@ -336,7 +336,7 @@ internal fun ArchiveLine(count: Int, open: Boolean, tap: () -> Unit) = Card {
 @Composable
 internal fun ArchivedCard(trip: Trip, filmed: Boolean, there: Boolean, open: () -> Unit, delete: () -> Unit) = Card {
     Heading(
-        Signs.CLOUD, titleOf(trip), (listOf(showTime(trip.seconds)) + listOfNotNull(trip.car.name.takeIf { trip.car !== Cars.EDGE }, "with video".takeIf { filmed }, if (there) "opens from the cloud" else "no longer in the cloud")).joinToString(", "),
+        Signs.CLOUD, titleOf(trip), (listOf(showTime(trip.seconds)) + listOfNotNull(trip.car.name.marked().takeIf { trip.car !== Cars.EDGE }, "with video".takeIf { filmed }, if (there) "opens from the cloud" else "no longer in the cloud")).joinToString(", "),
         if (there) Ink.good else Ink.dim,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -362,7 +362,7 @@ private fun titleOf(trip: Trip): String =
     trip.startMillis?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) } ?: trip.id
 
 private fun detailsOf(trip: Trip): String = listOfNotNull(
-    trip.car.name.takeIf { trip.car !== Cars.EDGE },
+    trip.car.name.marked().takeIf { trip.car !== Cars.EDGE },
     trip.rows?.let { "$it rows" },
     trip.ended?.let { "ended: $it" },
     if (trip.uploaded) "sent" else null,

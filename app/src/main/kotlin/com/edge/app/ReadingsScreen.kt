@@ -107,7 +107,7 @@ fun ReadingsScreen(live: Runner.Live, said: Feedback? = null) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(sensor.name, fontSize = 18.sp)
-                    Text(if (!sensor.ford) Units.header(sensor.header) else if (sensor.checked) "Ford-only, same as FORScan" else if (sensor.id.startsWith("01")) "Toyota-only, not verified" else "Ford-only, not verified", color = Ink.dim, fontSize = 13.sp)
+                    Text(if (!sensor.ford) Units.header(sensor.header) else if (sensor.checked) "Ford®-only, same as FORScan" else if (sensor.id.startsWith("01")) "Toyota-only, not verified" else "Ford®-only, not verified", color = Ink.dim, fontSize = 13.sp)
                 }
                 Text(valueText(sensor.header, live.state.latest[sensor.id]) { show(it, 2) }, fontSize = 20.sp)
             }

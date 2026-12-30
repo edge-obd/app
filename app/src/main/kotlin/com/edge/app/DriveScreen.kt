@@ -98,7 +98,7 @@ fun DriveScreen(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actio
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Dials(d, guide, guide.dials, guide.dials.size, APART, Modifier.fillMaxWidth(), 0.dp) }
                 // The same small dials as upright, cut by the lower edge of the screen: the owner's wish of 2026-12-27.
                 Row(Modifier.height(this@BoxWithConstraints.maxHeight * HILLS).fillMaxWidth(), Arrangement.spacedBy(APART)) {
-                    extras(live).let { (battery, misfires, load) -> listOf(load, misfires, battery) }.forEachIndexed { i, one -> EdgeDial(one, Edge.BOTTOM, Modifier.weight(1f).fillMaxHeight(), i) }
+                    extras(live).let { (battery, misfires, load) -> listOf(load, misfires, battery) }.forEachIndexed { i, one -> EdgeDial(one, Edge.BOTTOM, Modifier.weight(1f).fillMaxHeight().asked(Ask(small = 2 - i), Edge.BOTTOM), i) }
                 }
             } else Dials(d, guide, guide.dials, if (guide.dials.size == 3) 3 else guide.dials.size / 2, 0.dp, Modifier.weight(1f).fillMaxHeight())
             if (strip) Column(Modifier.width(SIDE).fillMaxHeight()) {
@@ -163,7 +163,7 @@ private fun Staggered(live: Runner.Live, guide: CarGuide, modifier: Modifier, ov
             ) { above() }
             else Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp)) { above() }
             // Its middle is the very edge of the screen: the page keeps a little free there.
-            EdgeDial(one, if (right) Edge.RIGHT else Edge.LEFT, Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).offset(x = if (right) PAGE_EDGE else -PAGE_EDGE).size(radius, radius * 2), which)
+            EdgeDial(one, if (right) Edge.RIGHT else Edge.LEFT, Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).offset(x = if (right) PAGE_EDGE else -PAGE_EDGE).size(radius, radius * 2).asked(Ask(small = 2 - which), if (right) Edge.RIGHT else Edge.LEFT), which)
         }
         // The pointers of the long-term trim and of the boost asked for reach out of their dials, and can stand low.
         val all = remember(place, radius, over) {
@@ -233,7 +233,7 @@ private fun StaggeredSideways(live: Runner.Live, guide: CarGuide, modifier: Modi
     // Cut in half by the edge of the screen above a low dial and below a high one: the same edge of the phone as upright.
     for ((i, one) in listOf(load, misfires, battery).withIndex()) {
         val middle = (place.step * spots[i].from).dp + side / 2
-        EdgeDial(one, if (spots[i].high) Edge.BOTTOM else Edge.TOP, Modifier.offset(middle - radius, if (spots[i].high) maxHeight - radius else 0.dp).size(radius * 2, radius), i)
+        EdgeDial(one, if (spots[i].high) Edge.BOTTOM else Edge.TOP, Modifier.offset(middle - radius, if (spots[i].high) maxHeight - radius else 0.dp).size(radius * 2, radius).asked(Ask(small = 2 - i), if (spots[i].high) Edge.BOTTOM else Edge.TOP), i)
     }
     val all = remember(place, radius, spots) {
         spots.flatMapIndexed { i, spot ->
@@ -376,7 +376,7 @@ private fun Modifier.atMost(part: Float) = layout { inside, space ->
 }
 
 /** Only the dial and the numbers around it: the warning stands elsewhere. */
-private val Bare = staticCompositionLocalOf { false }
+internal val Bare = staticCompositionLocalOf { false }
 
 private class Warning(val text: String, val level: Level, val sign: ImageVector = Signs.WARNING)
 
@@ -393,8 +393,8 @@ private fun warningAt(what: Show, d: DriveView): Warning {
 
 /** One dial with its words. Which ones a car has is in its [CarGuide]. */
 @Composable
-private fun CarDial(what: Show, d: DriveView, guide: CarGuide, place: Modifier) {
-    val modifier = place.spinsLevel(what)
+internal fun CarDial(what: Show, d: DriveView, guide: CarGuide, place: Modifier) {
+    val modifier = place.spinsLevel(what).asked(Ask(what), round = Bare.current)
     val gauges = guide.gauges
     val limits = guide.limits
     val usual = expected(what, d)
@@ -435,7 +435,7 @@ private fun CarDial(what: Show, d: DriveView, guide: CarGuide, place: Modifier) 
             // Boost on the needle and slip inside, the owner's wishes of 2026-12-28. The pointer on the rim is what the engine asks for, the white line across the scale the most of this drive: of 2026-12-29. From 0: less than that is no boost.
             val slip = if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip
             SharedDial(
-                "", listOf(Other("Transf. Slip", show(d.slip.value), CHROME, Part.SLIP in d.old)), others, gauges.boostAtTurbo, listOf(Hand(psi(d.boost), ICE)), 0, d.slipLevel, Usual.on(gauges.boostAtTurbo, usual), place,
+                "", listOf(Other("Converter Slip", show(d.slip.value), CHROME, Part.SLIP in d.old)), others, gauges.boostAtTurbo, listOf(Hand(psi(d.boost), ICE)), 0, d.slipLevel, Usual.on(gauges.boostAtTurbo, usual), place,
                 rings = listOf(Ring(slip, d.slip.value, null, slip.colour(d.slip.value), broad = true, zero = 0.0)), line = psi(d.boostMost), rim = psi(d.boostTarget),
             )
         }
@@ -462,7 +462,7 @@ private fun CarDial(what: Show, d: DriveView, guide: CarGuide, place: Modifier) 
         Show.ENGINE_SPEED -> Tile("Engine speed", gauges.rpm, d.rpm, 0, "rpm", "scale in 1000", "", Level.NONE, modifier, usual)
         Show.GEAR -> Tile("Gear", gauges.gear, d.gear.value, 0, "", "asked for ${d.gearAsked ?: DASH}", "HIGH", d.gearLevel, modifier, usual, target = d.gearAsked?.toDouble())
         Show.CONVERTER_SLIP -> Tile(
-            "Transf. Slip", if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip, d.slip.value, 0, "rpm",
+            "Converter Slip", if (d.slipLevel != Level.NONE) gauges.slipFault else gauges.slip, d.slip.value, 0, "rpm",
             if (d.converterOpen) "converter open" else target(d.slipTarget, 0), "HIGH", d.slipLevel, modifier, usual, // No mark: the owner wants the bar alone to show where it should be.
         )
         Show.SPARK -> Tile("Spark timing", gauges.spark, d.spark, 0, "°", "", "", Level.NONE, modifier, usual)
@@ -565,14 +565,13 @@ private fun Words(text: AnnotatedString, colour: Color, size: TextUnit, lines: I
 @Composable
 private fun StatusLine(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, actions: Actions, size: TextUnit, align: TextAlign = TextAlign.Start) {
     val recording = live.state.phase == Phase.RECORDING
-    val dashcam by Dashcam.state.collectAsStateWithLifecycle()
     Beside(size < 14.sp && !recording && !live.demo) { words ->
         // The first drive of a car nobody knows yet: the dials are those for any car until it is picked.
         val context = LocalContext.current
         val unknown = remember { AppSettings(context) }.follow { carUnknown }
         val pick = recording && !live.demo && unknown && live.car === Cars.ANY
         Text(
-            statusText(live, stale, adapter, size < 14.sp) + (if (dashcam.filming) ", with video" else "") + if (pick) "\nPick your car in Settings." else "", words, textAlign = align,
+            statusText(live, stale, adapter, size < 14.sp) + if (pick) "\nPick your car in Settings." else "", words, textAlign = align,
             color = if (recording && !stale) Ink.text else Ink.dim, fontSize = size, lineHeight = size * 1.2f, maxLines = (if (size < 18.sp) 4 else 2) + if (pick) 2 else 0, overflow = TextOverflow.Ellipsis,
         )
         // Shown only when nothing is being recorded, so there is nothing to tap on a drive.
@@ -624,7 +623,7 @@ fun statusText(live: Runner.Live, stale: Boolean, adapter: AdapterStatus, narrow
     val word = if (live.demo) "Demo recording" else "Recording"
     return when (state.phase) {
         // In the demo it says how to get to the next part, and there what to look at.
-        Phase.RECORDING -> if (stale) "$word. No new readings." else live.scenario?.let { if (narrow) it.look else "${live.scene} of ${live.scenes - 1}. ${it.look}" } ?: if (live.scenes > 1) "Demo. Swipe up or down" else word
+        Phase.RECORDING -> if (stale) "$word. No new readings." else live.scenario?.let { if (narrow) it.look else "${live.scene} of ${live.scenes - 1}. ${it.look}" } ?: if (live.scenes > 1) "Demo" else word
         Phase.CONNECTING -> state.message.ifEmpty { "Connecting." }
         Phase.WAITING -> if ("saved" in state.message || state.message.isEmpty()) state.message.ifEmpty { "Waiting for the car." } else "Not recording. ${state.message}"
         else -> if (adapter == AdapterStatus.NEEDS_PERMISSION) "The phone needs your OK to use the adapter."
@@ -662,8 +661,8 @@ internal fun extras(live: Runner.Live): List<Extra> {
 private fun Extras(live: Runner.Live, beside: Boolean) {
     val all = extras(live)
     val box = Modifier.fillMaxWidth().inBox()
-    if (beside) Column(box.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { for (one in all) ExtraCell(one, 13.sp, Modifier.fillMaxWidth()) }
-    else Row(box.padding(vertical = 5.dp)) { for (one in all) ExtraCell(one, 17.sp, Modifier.weight(1f)) }
+    if (beside) Column(box.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { all.forEachIndexed { i, one -> ExtraCell(one, 13.sp, Modifier.fillMaxWidth().asked(Ask(small = i), round = false)) } }
+    else Row(box.padding(vertical = 5.dp)) { all.forEachIndexed { i, one -> ExtraCell(one, 17.sp, Modifier.weight(1f).asked(Ask(small = i), round = false)) } }
 }
 
 /** The quiet box around them. */

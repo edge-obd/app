@@ -7,7 +7,7 @@ A tool that plugs into a car has to earn trust. This page says what protects you
 ## How we think about it
 
 1. **Read, never write.** A car can be harmed by a wrong command. So there are none.
-2. **Nothing without your yes.** The dashcam is off until you turn it on. No drive is sent until you tap *Agree and share* on the first screen. The switch for sharing is already on there: turn it off first if you do not want to share.
+2. **Nothing without your yes.** No drive is sent until you tap *Agree and share* on the first screen. The switch for sharing is already on there: turn it off first if you do not want to share.
 3. **When in doubt, stop.** An answer that is missing or garbled ends the reading until the connection is proven again.
 4. **Say what is not known.** Limits that are not proven are called provisional. Made-up drives are marked as simulated.
 
@@ -16,10 +16,10 @@ A tool that plugs into a car has to earn trust. This page says what protects you
 | By itself | Only after you allow it | Never |
 |---|---|---|
 | read the fixed list of values from the car | connect to an adapter (Android asks) | clear trouble codes |
-| record trips on the phone | film with the camera | change, reset, unlock or program anything in the car |
+| record trips on the phone | share a file | change, reset, unlock or program anything in the car |
 | analyze trips on the phone | send trips to any place | save, show or send the identification number |
 | read the identification number to find out which car it is, then drop it | | |
-| remove the oldest videos when their room is full | share a file | ask for your location |
+| | | film, or ask for your location |
 | look for a new version about once a day, until you switch that off | download and install a new version (Android asks too) | send videos to us |
 | clear older trips that the cloud holds in full, once you agreed to share, until you switch that off | delete any other trip | |
 

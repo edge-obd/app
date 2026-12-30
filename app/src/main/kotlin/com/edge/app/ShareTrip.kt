@@ -88,7 +88,7 @@ internal fun openPage(context: Context, page: String): Boolean = try {
 }
 
 internal fun shareApp(context: Context) {
-    val text = "Edgetastic by EDGE-OBD: gauges, trips and early signs of trouble from your car. Free and open source.\n$APP_PAGE"
+    val text = "Edgetastic by EDGE-OBD: gauges, trips and hints when something in your car changes. Free and open source.\n$APP_PAGE"
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share the app"))
 }
 

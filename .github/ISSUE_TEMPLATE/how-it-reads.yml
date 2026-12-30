@@ -12,7 +12,7 @@ body:
         **Did a new warning light come on, or did the car behave oddly?** Unplug the adapter first. Then write that at the top of the last text box.
   - type: input
     id: car
-    attributes: {label: "Car and model year", placeholder: "Ford Escape, 2018"}
+    attributes: {label: "Car and model year", placeholder: "Ford® Escape, 2018"}
     validations: {required: true}
   - type: dropdown
     id: engine

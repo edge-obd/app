@@ -149,7 +149,7 @@ internal class OwnChecks(private val guide: CarGuide) {
         ) else null,
         misfiresPerThousand?.let {
             Finding(
-                "Misfires*", "${show(lastMisses - firstMisses!!)} counted, ${show(it, 2)} per 1000 turns of the engine. Ford's own limit lies between 18 and 30." +
+                "Misfires*", "${show(lastMisses - firstMisses!!)} counted, ${show(it, 2)} per 1000 turns of the engine. The car's own limit for all cylinders together lies between 18 and 30." +
                     (byCylinder.added?.takeIf { all -> all.any { it > 0 } }?.let { " Cylinders 1 to ${it.size}: ${it.joinToString()}." } ?: ""),
                 if (it >= MISFIRE_LIMIT) Level.WATCH else Level.NONE, if (it >= MISFIRE_LIMIT) "spark plugs and coils, injectors, coolant in a cylinder." else null,
             )

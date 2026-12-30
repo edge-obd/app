@@ -102,7 +102,7 @@ class ScenarioScreenTest {
         waitFor(1) { false }
         fun name() = Runner.live.value.scenario?.name
         assertEquals("it starts with the whole drive", null, name())
-        assertTrue(statusText(Runner.live.value, false, AdapterStatus.NONE).contains("Swipe"))
+        assertEquals("the yellow line below says the rest", "Demo", statusText(Runner.live.value, false, AdapterStatus.NONE))
         // It warms by almost 3 degrees a second while this computer draws, and a busy one was once too late to see it cold. So all that comes is written down beside it.
         val seen = java.util.concurrent.ConcurrentLinkedQueue<Triple<Long, String?, Double>>()
         val began = System.nanoTime()
@@ -121,6 +121,11 @@ class ScenarioScreenTest {
         assertTrue("its own readings: ${told()}", waitFor(3) { wasCold() })
         finger(view, 0f, -30f)
         assertEquals("a touch is no slide", "Cold start", name())
+        // The touch opened all about the gauge under it. A finger moves its words then, and not the scenario behind it. Back closes it.
+        finger(view, 0f, -500f)
+        assertEquals("the words lie over it", "Cold start", name())
+        screen.get().onBackPressedDispatcher.onBackPressed()
+        settle(view)
         finger(view, 0f, -500f)
         assertEquals("Healthy pull", name())
         assertTrue("warm: ${coolant()}", waitFor(3) { coolant() > 75 })

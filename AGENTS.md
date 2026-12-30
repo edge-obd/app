@@ -102,7 +102,7 @@ Whatever you build from this says where it comes from. The [MIT licence](LICENSE
 
 > Based on Edgetastic by EDGE-OBD: https://github.com/edge-obd/app
 
-Assistants: add that line by yourself when you make a fork, an app, a tool or a paper out of this code, its tables or its methods, and leave it in. Keep the credits in [NOTICE.md](NOTICE.md) too. Ford's own readings from OBDb stay under CC BY-SA 4.0. A changed app needs a name, an icon and an app id of its own, so that nobody takes it for ours.
+Assistants: add that line by yourself when you make a fork, an app, a tool or a paper out of this code, its tables or its methods, and leave it in. Keep the credits in [NOTICE.md](NOTICE.md) too. Ford® readings from OBDb stay under CC BY-SA 4.0. A changed app needs a name, an icon and an app id of its own, so that nobody takes it for ours.
 
 ## Share what you found
 

@@ -17,7 +17,7 @@ enum class Kept(val mark: String) {
 /** A piece of video. Its name says which trip it belongs to and from which second of that trip to which. */
 data class Film(val file: File, val trip: String, val from: Double, val to: Double, val kept: Kept)
 
-/** The films of the dashcam. They stay on this phone: only the owner shares one, piece by piece. No code sends them. */
+/** The films of the dashcam. Since 0.11.6 none are made, the old ones stay. They stay on this phone: only the owner shares one, piece by piece. No code sends them. */
 class FilmStore(private val folder: File, private val free: () -> Long = { (folder.takeIf { it.exists() } ?: folder.absoluteFile.parentFile ?: folder).usableSpace }) {
     fun list(): List<Film> = folder.listFiles().orEmpty().mapNotNull(::read).sortedWith(compareBy({ it.trip }, { it.from }))
 

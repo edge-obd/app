@@ -88,7 +88,7 @@ internal fun DataDialog(ask: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty()
 /** Says the same as docs/TERMS.md, only shorter. */
 @Composable
 internal fun DataText(ask: Boolean, open: Boolean, terms: () -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-    Text(if (ask) "Every drive you share helps to see failures coming, on your car and on others like it." else "Every drive you share helps to see failures coming, on your car and on others like it. That only works because people like you take part.")
+    Text(if (ask) "Every drive you share may help to see failures coming, on your car and on others like it." else "Every drive you share may help to see failures coming, on your car and on others like it. That only works because people like you take part.")
     @Composable fun point(title: String, text: String) = Text(styled("**$title** $text"))
     point("What for:", "looking for the signs that come before a part fails. Never sold, never used for ads.")
     point("Anonymized first, on this phone:", "no name, no plate, no identification number, no place. Time of day and odometer are taken out. Only the day stays.")
@@ -156,7 +156,7 @@ internal fun CloudSettings(on: Boolean, open: Boolean = CLOUD_ADDRESS.isNotEmpty
     var typed by remember { mutableStateOf("") }
     var emptying by remember { mutableStateOf(false) }
 
-    Dim("Anonymized on the phone first: no name, no plate, no place, no time of day. Then each trip goes to a private folder of your own and helps to see failures earlier. Videos never go there.")
+    Dim("Anonymized on the phone first: no name, no plate, no place, no time of day. Then each trip goes to a private folder of your own and may help to see failures earlier. Videos never go there.")
     if (!open) Dim("The cloud is not open yet. Your choice is kept, and sharing starts when it opens. Until then nothing leaves this phone.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Quiet("How we use your data") { data = true }
@@ -266,7 +266,7 @@ internal fun AiScreen(here: Boolean = true, open: Boolean = CLOUD_ADDRESS.isNotE
             }
             Page {
                 Card(Ink.cold) {
-                    Heading(Signs.SPARK, "Coming soon", "Like a master mechanic riding along on every drive.") { Pill("Soon", Ink.cold) }
+                    Heading(Signs.SPARK, "Coming soon", "Reads your whole drive and tells you what stood out.") { Pill("Soon", Ink.cold) }
                     AiShow()
                     Text("EDGE-OBD AI is being built to read your whole trip at once: thousands of readings, second by second, and how they move together. It is meant to notice what no single gauge can show, compare it with your earlier trips, and tell you in plain words what changed, what it may mean and where to look first.", color = Ink.text, fontSize = 15.sp, lineHeight = 21.sp)
                     Text("Know before it breaks.", color = Ink.cold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -342,5 +342,6 @@ internal fun PapersCard() {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (one in Paper.entries) Quiet(one.title, Ink.grey) { paper = one }
         }
+        Dim(BRANDS)
     }
 }

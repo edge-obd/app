@@ -1,6 +1,6 @@
 # User guide
 
-*For Edgetastic 0.11.5. Information, not a diagnosis, and no warranty: [terms of use](TERMS_OF_USE.md).*
+*For Edgetastic 0.11.6. Information, not a diagnosis, and no warranty: [terms of use](TERMS_OF_USE.md).*
 
 The gauges your EcoBoost should have come with: boost, fuel pressure, heat, clean firing. Edgetastic reads your car, shows it on gauges and records your trips. It only reads and cannot change anything in the car. It works with other cars too, with fewer readings.
 
@@ -15,9 +15,7 @@ Not on your phone yet? Start with the [install guide](INSTALL.md). The pictures 
 - **First time with a car:** go [step by step](#first-time-with-a-car). If a light comes on in the car that was not on before, unplug the adapter.
 - **Not for electric cars.** Never plug it into an electric Smart: it could leave that car unable to drive.
 
-**Proven on the road:** a 2017 Ford Edge 2.0L, over USB with the OBDLink SX and over Bluetooth with the Vgate vLinker FD, a row of readings about every 0.7 seconds. The other cars run on standard readings and are tested against a simulated car.
-
-A full drive with the dashcam, a whole day of recording by itself and all other cars were tested with a simulated car only.
+The 2015 to 2018 Edge 2.0L gives the most readings. Other cars run on standard OBD2 readings, checked against a simulated car. [What the app cannot see](#what-it-cannot-see).
 
 ## What you need
 
@@ -60,19 +58,19 @@ Tap *Start demo* in Settings. It simulates a drive until you leave the app, and 
 | Towing uphill | the transmission gets too hot | heavy load, old fluid |
 | Not charging | the voltage falls | alternator, belt, cable |
 
-Each takes a minute or less and starts again by itself. The needles move as they would in a car. Only the trouble comes faster: what takes minutes or weeks on the road is there in seconds. All of it is simulated and was worked out, not recorded on cars with these faults. The app sees the sign, not which part is behind it. A car without the reading for a scenario does not show it.
+Each takes a minute or less and starts again by itself. All of it is simulated, and trouble comes faster than on the road.
 
 The Health page then begins with what to look at for that scenario, the first thing first.
 
-Tap *How this works* in the yellow bar for a slide show about the gauges. Each has several slides: what you see, which numbers are read, calculated or estimated, what is normal, where each color begins, why it matters on an EcoBoost, and where to look first. The gauge moves with every slide. Swipe or tap to go on, tap a name to jump to that gauge, pause it, or move the gauge yourself.
+**Tap any gauge** on the Drive page and it explains itself: every needle, bar and number with its name, how it works, and what each color means. *How this works* in the yellow bar shows all gauges one after the other, moving.
 
 ## A drive
 
 ### Which car is it
 
-When a recording starts, the app asks the car for its identification number (VIN), uses the part that says model, engine and year, and drops it at once. It is never saved, shown or sent. After that Settings, *Car*, shows for example "2017 Ford Edge 2.0L", with engine and transmission as far as they are known.
+When a recording starts, the app asks the car for its identification number (VIN), uses the part that says model, engine and year, and drops it at once. It is never saved, shown or sent. After that Settings, *Car*, shows for example "2017 Ford® Edge 2.0L", with engine and transmission as far as they are known.
 
-- **The car did not tell, or the app does not know it?** Then Settings, *Car*, asks you to pick from the list. All Ford EcoBoost engines are there. Yours is not? Choose *Any other car*.
+- **The car did not tell, or the app does not know it?** Then Settings, *Car*, asks you to pick from the list. All Ford® EcoBoost engines are there. Yours is not? Choose *Any other car*.
 - It must be the right one, because what the app asks the car follows it. Look once whether the name fits your car.
 - Is the name wrong? Tap *Pick it* and choose from the list. The app then no longer asks the car for its number, until you tap *Read from the car* again. And please [tell us](https://github.com/edge-obd/app/issues/new?template=how-it-reads.yml), without the number itself.
 - A car we have not driven with shows one short warning there.
@@ -129,23 +127,27 @@ Slide between the six pages, or tap a name. The names are at the bottom, or at t
 
 ### Why yellow comes early
 
-A car turns on its check engine light only when a value has gone past a limit, often for a while. The app sets its yellow lower, so you have some time to look into it before a code surprises you.
+Yellow is meant as time to look into something before it gets worse. Some faults set a code without any gauge moving.
 
-- **Misfires:** the 2017 Edge draws its own line at about 19 within 1000 turns. The app turns yellow when 3 gather in one cylinder.
-- **Heat, fuel trim, slip, voltage:** yellow begins just outside what is normal while driving. The maker does not publish every limit, so these are early signs and no promise to be ahead of the light each time. Some faults set a code without any gauge moving.
+### What it cannot see
+
+- The coolant level, the oil level and the oil pressure
+- Leaks, bearings, brakes, tires
+- Faults that only other computers of the car know, such as brakes, airbags and body
+- Which part is behind a sign, and when a part will fail
 
 ## Drive
 
-![Drive page of the Ford Edge](../media/drive-page.png)
+![Drive page of the Ford® Edge](../media/drive-page.png)
 
 *Demo data.*
 
-The gauges are chosen for your car. On the 2015 to 2018 Ford Edge 2.0L three large ones hold it all, upright and sideways. The number inside belongs to the bar inside, the number at the lower rim to the needle.
+The gauges are chosen for your car. On the 2015 to 2018 Ford® Edge 2.0L three large ones hold it all, upright and sideways. The number inside belongs to the bar inside, the number at the lower rim to the needle.
 
 | Gauge | On the needle | Inside |
 |---|---|---|
 | **Temp** | the coolant | the outer bar is the engine oil, the inner one the transmission fluid. The app works the oil out from other readings, it is not measured |
-| **Boost** | the boost the engine has | how much the torque converter slips (*Transf. Slip*), zero at the top |
+| **Boost** | the boost the engine has | how much the torque converter slips (*Converter Slip*), zero at the top |
 | **Fuel Trim** | how much fuel the engine adds or takes away, zero at the top | the fuel rail pressure |
 
 - **Actual against requested.** For boost compare the needle with the chrome pointer on the rim, for rail pressure the chrome fill with the white line inside. If it stays short in a strong pull, something is missing: air in one case, fuel in the other.
@@ -165,17 +167,17 @@ Three half dials stand at the edge of the screen, in the gaps beside the large o
 | **Misfires** | a bar for each cylinder, and from the first misfire on the number of this drive | only dots while nothing was missed. A line where the engine missed, longer for more: light gray for single ones, yellow where they gathered |
 | **Battery** | the voltage, and the charge as the car estimates it | the voltage. It should stay high while you drive. Yellow when it was too low |
 
-**An empty bar means that this cylinder missed nothing. The more gray lines, the more misfires:** one, three and ten can be told apart at a glance. One or two far apart are light gray: the car accepts them. From 3 in the same cylinder within 1000 turns of the engine the bar turns yellow, from 19 red, and it stays so for five minutes. 19 is where the 2017 Edge itself draws the line, by its own test results. For other cars the app assumes the same share.
+**An empty bar means that this cylinder missed nothing. The more gray lines, the more misfires:** one, three and ten can be told apart at a glance. One or two far apart are light gray: the car accepts them. From 3 in the same cylinder within 1000 turns of the engine the bar turns yellow, from 19 red, and it stays so for five minutes. 19 is about where the car turns on its check engine light.
 
 ### Load
 
-100 % is about the most the 2017 Edge gave on its recorded drives. It says how hard the systems work together:
+It says how hard the systems work together. 100 % is about the most the engine gives:
 
 - **Engine and transmission:** the force of the engine, from the pressure in its manifold, times what the torque converter makes of it while you pull away.
 - **Alternator:** its current, against the most seen on that car.
 - **Turbo:** its boost, against the most it can give.
 
-Alternator and turbo fill a part of the room that the engine leaves, so the total never passes 100. On that car a warm idle is about 15 %, a steady highway about 35 %, and a hard pull 80 % and more. How much a converter adds and how much each part counts are assumed, not measured. **Air conditioning** has no reading of its own. It shows only by what it costs the engine and the alternator. 100 % is not a fault: the ring stays gray.
+Alternator and turbo fill a part of the room that the engine leaves, so the total never passes 100. On the Edge a warm idle is about 15 %, a steady highway about 35 %, and a hard pull 80 % and more. How much each part counts is assumed. **Air conditioning** has no reading of its own. It shows only by what it costs the engine and the alternator. 100 % is not a fault: the ring stays gray.
 
 Right after a cold start the engine burns late on purpose, to heat its catalyst. While the car stands, that part is taken off, by an assumed share. Other cars start from the engine load they tell themselves, which is higher at idle, and leave out what they do not tell. *Total load* on the Readings page shows it over time.
 
@@ -187,7 +189,7 @@ While the adapter connects again, all numbers stay for up to two minutes, in gra
 
 ### Other cars
 
-Other EcoBoost engines have three large gauges too. The second one has boost on the needle and spark timing inside. The remaining cars show single gauges for what they answer. The boost and rail pressure the engine asks for, converter slip, transmission temperature and battery charge are Ford's own readings and come with the 2015 to 2018 Edge 2.0L.
+Other EcoBoost engines have three large gauges too. The second one has boost on the needle and spark timing inside. The remaining cars show single gauges for what they answer. The boost and rail pressure the engine asks for, converter slip, transmission temperature and battery charge are Ford® readings and come with the 2015 to 2018 Edge 2.0L.
 
 *Allow* lets the app use the adapter. *Start* starts a recording if it did not start by itself.
 
@@ -237,11 +239,11 @@ Otherwise the app never deletes a trip by itself.
 ![Page of a trip](../media/trip.png)
 
 1. **What stood out**, with length, distance and top speed.
-2. **Video**, if the dashcam filmed. *Keep* holds on to the piece you see, about a minute. *Sound on* plays an engine sound made from the recorded numbers. It is not a recording.
+2. **Video**, if an earlier version filmed. *Sound on* plays an engine sound made from the recorded numbers. It is not a recording.
 3. **Moments**, such as hard stops and misfires. Tap one, and the video starts five seconds before it.
 4. **The whole trip as a bar.** The window in it is what the graphs show.
 5. **The graphs.** Tap one, or hold and move the finger. All graphs and the video go there.
-6. **EDGE-OBD analysis**, on the Ford Edge, if you switched it on: [what the model says about this trip](#edge-obd-analysis). On other cars the page *EDGE-OBD AI* tells what is planned, and you can leave your e-mail address for news.
+6. **EDGE-OBD analysis**, on the Ford® Edge, if you switched it on: [what the model says about this trip](#edge-obd-analysis). On other cars the page *EDGE-OBD AI* tells what is planned, and you can leave your e-mail address for news.
 7. **The car**, one card for each part, those that need attention first.
 
 ### Sharing a trip or a video
@@ -264,8 +266,8 @@ The newest trips are compared with the first ones of the same car.
 - **EcoBoost check**, on cars with an EcoBoost engine: what such an engine lives by, line by line, and what your trips say about it. More [below](#the-ecoboost-check).
 - **Service:** *Enter* the mileage, and *Add service* for what gets done on the car, with the interval from the owner's manual. The app says what is due. Afterwards tap *Done today*.
 - **Trends:** those that got worse come first. The green band is where the value was on the first trips. A trend needs at least 6 trips.
-- **Battery:** its charge and age, on the Ford Edge.
-- **Vampire drain:** what the parked car took from the battery, over how many hours, and how much that is all the time in milliamps. **An estimate:** it takes a battery of 70 Ah for granted. Best with the charge the Ford Edge tells before and after a stop. Other cars: only from the voltage, which shows a large drain and no small one.
+- **Battery:** its charge and age, on the Ford® Edge.
+- **Vampire drain:** what the parked car took from the battery, over how many hours, and how much that is all the time in milliamps. **An estimate:** it takes a battery of 70 Ah for granted. Best with the charge the Ford® Edge tells before and after a stop. Other cars: only from the voltage, which shows a large drain and no small one.
 - **Trouble codes over time:** when a code was first and last seen. It only knows codes read during a trip.
 
 It cannot say when a part will fail.
@@ -286,7 +288,7 @@ It cannot say when a part will fail.
 | Alternator and belt | the charging voltage |
 
 - An empty bar means no change. Half full and yellow is where a change begins to count, full and red is twice that.
-- It needs at least 6 trips. The limits are provisional. You see only the parts your car tells something about.
+- It needs at least 6 trips. You see only the parts your car tells something about.
 - Brakes, tires and filters have no reading. They go by the mileage you enter under *Service*.
 
 ### The EcoBoost check
@@ -312,11 +314,9 @@ One line for each thing a small turbo engine lives by, the most urgent first. Ta
 | Not enough trips yet | most lines need at least 6 |
 | This car does not tell | your car gave no such reading. Most often the case for the first two lines, except on the 2015 to 2018 Edge 2.0L |
 
-**Gas quality** compares the trips on each tank. One odd fill-up proves nothing.
+**No reading shows the coolant level.** Ford® has a [bulletin about coolant getting into the cylinders](https://static.nhtsa.gov/odi/tsbs/2022/MC-10214126-0001.pdf) of the 2015 to 2018 Edge and the 2017 to 2019 Fusion, Escape, MKZ and MKC with the 2.0L. Look at the tank now and then, engine cold, and **never open a hot cap**. If the level keeps dropping, have a shop test it.
 
-**No reading shows the coolant level.** Ford has a [bulletin about coolant getting into the cylinders](https://static.nhtsa.gov/odi/tsbs/2022/MC-10214126-0001.pdf) of the 2015 to 2018 Edge and the 2017 to 2019 Fusion, Escape, MKZ and MKC with the 2.0L. Look at the tank now and then, engine cold, and **never open a hot cap**. If the level keeps dropping, have a shop test it.
-
-¹ Ford's own check calls it a fault at more than 4 PSI short for 5 seconds: [OBD summary 2020 to 2023](https://www.fordservicecontent.com/Ford_Content/catalog/motorcraft/OBD-Operations-Summary-Gasoline-2020-2023.pdf), page 91. ² Ford asks for at least 87 octane and recommends 91 or more for best performance: [owner's manual of the 2017 Edge](https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/2017-Ford-Edge-Owners-Manual-version-2_om_EN-US_EN-CA_03_2017.pdf), "Choosing the Right Fuel". For your car, its own manual counts.
+¹ The car's own check calls it a fault at more than 4 PSI short for 5 seconds: [OBD summary 2020 to 2023](https://www.fordservicecontent.com/Ford_Content/catalog/motorcraft/OBD-Operations-Summary-Gasoline-2020-2023.pdf), page 91. ² Ford® asks for at least 87 octane and recommends 91 or more for best performance: [owner's manual of the 2017 Edge](https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/2017-Ford-Edge-Owners-Manual-version-2_om_EN-US_EN-CA_03_2017.pdf), "Choosing the Right Fuel". For your car, its own manual counts.
 
 ## Codes
 
@@ -326,7 +326,7 @@ Every two minutes the app asks one short question: is the engine light on, and h
 
 For known codes you see the meaning, how urgent it is and where to look first. For others there is only a name or the area of the car. *Stored* codes are confirmed faults. *Pending* codes are an early warning. *Permanent* ones go away only when the car itself finds the fault gone.
 
-On the Ford Edge 2.0L of 2015 to 2018 a code also changes what the app looks at. For a misfire code the counters of each cylinder come sooner, for a fuel code the trims and the fuel pumps, and so on. The boost and engine speed keep their pace, others may come a little later, and the limit on requests to the car stays the same. A few extra readings join on the next drive.
+On the Ford® Edge 2.0L of 2015 to 2018 a code also changes what the app looks at. For a misfire code the counters of each cylinder come sooner, for a fuel code the trims and the fuel pumps, and so on. The boost and engine speed keep their pace, others may come a little later, and the limit on requests to the car stays the same. A few extra readings join on the next drive.
 
 *Code history* lists every code the app has read on this car, with the day it was first and last seen and how it ended:
 
@@ -354,9 +354,9 @@ Only the engine computer is asked, not brakes, airbags or body. The app cannot c
 | Car | *Read from the car* or *Pick it* from the list. Stop the recording to change it |
 | Adapter | USB cable or Bluetooth |
 | Units | °F or °C, miles or kilometers |
-| Recording | start, stop, [*Auto drive*](#auto-drive), *Read the Ford-only readings* and [*Ask the car less*](#how-much-the-car-is-asked) |
+| Recording | start, stop, [*Auto drive*](#auto-drive), *Read the Ford®-only readings* and [*Ask the car less*](#how-much-the-car-is-asked) |
 | Demo | a [simulated car](#without-a-car), to try every page |
-| Dashcam | [films the road](#dashcam) |
+| Dashcam | [coming soon](#dashcam) |
 | Phone | battery settings, and why the phone ended the app if it did |
 | Share with my laptop | for *Edge Trips*, a laptop program that is not published. Use *Copy all to folder* instead |
 | EDGE-OBD analysis | sends finished trips [to EDGE-OBD](#sharing-with-edge-obd), or [to a place of your own](#sending-trips-to-a-place-of-your-own) |
@@ -389,26 +389,13 @@ About once a day the app looks at our [release page at GitHub](https://github.co
 
 ## Dashcam
 
-Off until you switch it on. Do not rely on it as evidence.
+**Coming soon.** This version does not film and does not ask for the camera.
 
-1. In Settings, *Dashcam*, switch on *Film during trip recording* and allow the camera.
-2. Choose the camera: the back one looks at the road, the one on the screen side into the car.
-3. Fix the phone where it does not block your view, the airbags or the controls.
-4. Tap *Film 10 seconds to check the view*.
-5. Choose the picture and the room for video. The small one takes about half a gigabyte an hour.
-
-Good to know:
-
-- **When the room is full, the oldest video is deleted first.** What you mark with *Keep* stays until you delete the trip. A hard stop or a jolt keeps a piece longer, but not for good.
-- It pauses about ten seconds after the car stops. It does **not** watch a parked car.
-- It records no sound, and the video stays on this phone unless you share it.
-- After a restart of the phone open the app once, or Android does not let it film.
-- It stops when the phone gets too hot (Android 10 or newer).
-- Some places have rules about dashcams. Please look up yours.
+Videos from earlier versions stay with their trips. You can watch them, share them, and delete them together with the trip.
 
 ## EDGE-OBD analysis
 
-Beta, for the 2017 Ford Edge. A finished trip goes to the EDGE-OBD cloud, a model on a computer there looks at it, and its answer comes back to your phone. Nothing of it runs on the phone.
+Beta, for the 2017 Ford® Edge. A finished trip goes to the EDGE-OBD cloud, a model on a computer there looks at it, and its answer comes back to your phone. Nothing of it runs on the phone.
 
 - You see it on Readings, Trips and Health: what was unusual, what was as expected, and how sure that is.
 - It says "still learning" until it knows enough trips of your car.
@@ -470,7 +457,6 @@ The app checks that the repository is private. If it is not, nothing is sent. Wh
 | Some gauges stay empty over Bluetooth | wait a moment, slow readings take turns. If they stay empty, please [tell us](https://github.com/edge-obd/app/issues/new?template=how-it-reads.yml) |
 | Phone storage is nearly full | make room. Until then nothing is recorded |
 | A trip ends in the middle | see Settings, *Phone*, *Battery settings* |
-| The dashcam cannot use the camera | close other camera apps. It tries again after half a minute |
 | Trips are not sent | read the last line in Settings, *EDGE-OBD analysis*. *Wi-Fi only* waits for Wi-Fi |
 
 Still stuck? *Report a problem* in Settings, *Guide*, opens our public page. Never put a number plate, an identification number or a key there.

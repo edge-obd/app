@@ -49,7 +49,8 @@ import org.json.JSONObject
 data class Newer(val version: String, val file: String, val size: Long, val sum: String?)
 
 internal const val NEWEST_RELEASE = "https://api.github.com/repos/edge-obd/app/releases/latest"
-private const val FILES = "https://github.com/edge-obd/app/releases/download/"
+/** The page is going to be renamed from "app". GitHub leads from the old name to the new one, but names the files by the one it has at the time. */
+private val FILES = listOf("app", "Edgetastic-for-Android").map { "https://github.com/edge-obd/$it/releases/download/" }
 private const val MOST_BYTES = 200_000_000L
 private const val LOOK_EVERY_MS = 20 * 3_600_000L // About once a day.
 private const val AGAIN_MS = 3_600_000L // After a look that failed, such as without a network.
@@ -69,7 +70,7 @@ internal fun newerIn(answer: String, installed: String): Newer? = try {
     val version = page.optString("tag_name").removePrefix("v")
     val files = page.optJSONArray("assets")
     if (page.optBoolean("draft") || page.optBoolean("prerelease") || files == null || !isNewer(version, installed)) null
-    else (0 until files.length()).map(files::getJSONObject).firstOrNull { it.optString("name").endsWith(".apk") && it.optString("browser_download_url").startsWith(FILES) }?.let {
+    else (0 until files.length()).map(files::getJSONObject).firstOrNull { it.optString("name").endsWith(".apk") && it.optString("browser_download_url").let { from -> FILES.any { from.startsWith(it, ignoreCase = true) } } }?.let {
         val sum = it.optString("digest").removePrefix("sha256:").lowercase().takeIf { sum -> sum.matches(Regex("[0-9a-f]{64}")) }
         Newer(version, it.getString("browser_download_url"), it.optLong("size"), sum).takeIf { newer -> newer.size in 1..MOST_BYTES }
     }

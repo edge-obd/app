@@ -1,6 +1,14 @@
 package com.edge.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -40,6 +48,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -96,12 +105,33 @@ internal fun SwipeSign(narrow: Boolean, go: (Int) -> Unit) {
     }
 }
 
+/** How long the yellow bar says what is simulated, and then that a gauge can be asked. */
+private const val SAYS_MS = 5000L
+private const val ASKS_MS = 3500L
+
+/** The words of the yellow bar scroll up and make room for the next ones: the owner's wish of 2026-12-29. A new [scene] is said first. */
+@Composable
+private fun Scrolling(asks: Boolean, scene: String, content: @Composable (Boolean) -> Unit) {
+    var second by remember(asks, scene) { mutableStateOf(false) }
+    val still = LocalInspectionMode.current
+    LaunchedEffect(asks, scene, still) {
+        while (asks && !still) {
+            delay(if (second) ASKS_MS else SAYS_MS)
+            second = !second
+        }
+    }
+    AnimatedContent(
+        second, Modifier.clipToBounds(), contentAlignment = Alignment.CenterStart, label = "words",
+        transitionSpec = { (slideInVertically(tween(450)) { it } + fadeIn(tween(450)) togetherWith slideOutVertically(tween(450)) { -it } + fadeOut(tween(300))).using(SizeTransform(clip = false)) },
+    ) { content(it) }
+}
+
 /**
  * The yellow bar of the demo, one thin line upright: the owner's wish of 2026-12-28. [tour] opens the guided tour. With [swipe] it shows that a finger
- * brings another scenario.
+ * brings another scenario, and with [asks] it says from time to time that a tap on a gauge explains it.
  */
 @Composable
-internal fun SimulatedBanner(narrow: Boolean, scene: String = "", tour: (() -> Unit)? = null, swipe: ((Int) -> Unit)? = null) {
+internal fun SimulatedBanner(narrow: Boolean, scene: String = "", tour: (() -> Unit)? = null, swipe: ((Int) -> Unit)? = null, asks: Boolean = false) {
     val button: @Composable () -> Unit = {
         if (tour != null) Text(
             if (narrow) "▶ How it\nworks" else "▶ How this works",
@@ -111,10 +141,14 @@ internal fun SimulatedBanner(narrow: Boolean, scene: String = "", tour: (() -> U
     }
     val bar = Modifier.fillMaxWidth().background(Ink.watch)
     if (narrow) Column(bar.padding(vertical = 2.dp), Arrangement.spacedBy(1.dp), Alignment.CenterHorizontally) {
-        Text(
-            if (scene.isEmpty()) "Simulated,\nnot your car" else "Simulated:\n$scene", Modifier.padding(horizontal = 2.dp),
-            color = Color.Black, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 0.sp, maxLines = 3,
-        )
+        // Both are as high, or what is below would jump each time.
+        var lines by remember(scene) { mutableIntStateOf(2) }
+        Scrolling(asks, scene) { second ->
+            Text(
+                if (second) "Tap a gauge\nto learn\nmore".let { if (lines < 3) "Tap gauge\nto learn" else it } else if (scene.isEmpty()) "Simulated,\nnot your car" else "Simulated:\n$scene", Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                color = Color.Black, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 0.sp, maxLines = 3, onTextLayout = { if (!second) lines = it.lineCount },
+            )
+        }
         // Beside each other: below them the names of the pages and what to look at need the height.
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { swipe?.let { SwipeSign(true, it) }; button() }
     }
@@ -122,7 +156,8 @@ internal fun SimulatedBanner(narrow: Boolean, scene: String = "", tour: (() -> U
         // On the left, beside the name of the scenario.
         swipe?.let { SwipeSign(false, it) }
         BoxWithConstraints(Modifier.weight(1f), if (tour == null) Alignment.Center else Alignment.CenterStart) {
-            Fit(if (scene.isEmpty()) "Simulated, not your car" else "Simulated: ${scene.lowercase()}", maxWidth, 14f, Color.Black, FontWeight.Bold)
+            val room = maxWidth
+            Scrolling(asks, scene) { second -> Fit(if (second) "Tap any gauge to learn more" else if (scene.isEmpty()) "Simulated, not your car" else "Simulated: ${scene.lowercase()}", room, 14f, Color.Black, FontWeight.Bold) }
         }
         button()
     }
@@ -142,7 +177,7 @@ private const val MOVES = .62f
 internal fun TourScreen(car: CarProfile, from: Int = 0, at: Float = 0f, plays: Boolean = true, close: () -> Unit) {
     val own = Guides.of(car)
     // The words are about the three shared dials. A car with others is shown those of the Edge.
-    val guide = if (own.dials == Guides.EDGE.dials && own.shows(Show.CONVERTER_SLIP) && own.shows(Show.TRANSMISSION) && car.cylinders == 4) own else Guides.EDGE
+    val guide = if (fitsTour(own)) own else Guides.EDGE
     var page by rememberSaveable { mutableIntStateOf(from) }
     val leaf = LEAVES[page]
     val now = leaf.slide
@@ -249,4 +284,5 @@ private fun TourStage(leaf: Leaf, part: Float, guide: CarGuide, modifier: Modifi
     }
 }
 
-private const val LARGER = 1.7f
+/** How much larger a small dial is drawn there. */
+internal const val LARGER = 1.7f

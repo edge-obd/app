@@ -111,28 +111,10 @@ class AppSettings(context: Context) {
         get() = saved.getBoolean("auto_record", true)
         set(value) = saved.edit().putBoolean("auto_record", value).apply()
 
-    var dashcam: Boolean
-        get() = saved.getBoolean("dashcam", false)
-        set(value) = saved.edit().putBoolean("dashcam", value).apply()
-
-    /** Null: the first one on the back. */
-    var filmCamera: String?
-        get() = saved.getString("film_camera", null)
-        set(value) = saved.edit().putString("film_camera", value).apply()
-
-    var filmQuality: Quality
-        get() = Quality.entries.find { it.name == saved.getString("film_quality", null) } ?: Quality.LOW
-        set(value) = saved.edit().putString("film_quality", value.name).apply()
-
     /** Engine sound made from the log while a video is played. */
     var engineSound: Boolean
         get() = saved.getBoolean("engine_sound", true)
         set(value) = saved.edit().putBoolean("engine_sound", value).apply()
-
-    /** The room all films may take together, without those the owner keeps. */
-    var filmBytes: Long
-        get() = saved.getLong("film_bytes", 4_000_000_000)
-        set(value) = saved.edit().putLong("film_bytes", value).apply()
 
     /** Only the newest drives stand on the Trips page. Older ones that are safe in the cloud are cleared from the phone: [Archive]. */
     var archive: Boolean
