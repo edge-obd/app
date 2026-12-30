@@ -28,6 +28,21 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
       - uses: gradle/actions/setup-gradle@v4
+      # The tests need three copies of Android. The server sometimes refuses them (429), so they are kept between runs and asked for patiently.
+      - uses: actions/cache@v4
+        if: matrix.part != 'core'
+        with: {path: ~/.m2/repository/org/robolectric, key: robolectric-12-14-15-i7}
+      - name: Fetch what the tests run on
+        if: matrix.part != 'core'
+        run: |
+          for v in 12-robolectric-7732740-i7 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            d=~/.m2/repository/org/robolectric/android-all-instrumented/$v; mkdir -p "$d"
+            for e in pom pom.sha512 jar jar.sha512; do
+              f=android-all-instrumented-$v.$e
+              [ -s "$d/$f" ] && continue
+              curl -fsSL --retry 8 --retry-all-errors --retry-max-time 600 -o "$d/$f.part" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f" && mv "$d/$f.part" "$d/$f"
+            done
+          done
       - run: sh gradlew --console=plain ${{ matrix.part == 'core' && ':core:test' || ':app:testDebugUnitTest' }}
       - uses: actions/upload-artifact@v4
         if: failure()
