@@ -18,6 +18,10 @@ Boost falls short, one cylinder misses, fuel pressure sags. The dash says nothin
 
 **[Download the app](https://github.com/edge-obd/app/releases/latest)** on the phone: the file ending in `.apk`. No account, no ads, no payment. The demo in Settings needs no car and has a tour of the gauges.
 
+<p align="center"><a href="https://youtu.be/_y8KisLb1Qo"><img src="media/film.webp" width="720" alt="Watch the film on YouTube: a 3D engine with a glowing gearbox and the gauges on a phone"></a></p>
+
+<p align="center"><b><a href="https://youtu.be/_y8KisLb1Qo">Watch the film</a></b> <sub>One minute, on YouTube, with sound. The car and the engine are 3D animation.</sub></p>
+
 ## Problems it solves
 
 | The problem | What Edgetastic does |
