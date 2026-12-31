@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -18,6 +19,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A Bluetooth adapter the owner has paired in the phone's own settings and chosen here. */
 data class Paired(val name: String, val address: String)
@@ -73,6 +77,26 @@ class BluetoothLink(private val input: InputStream, private val output: OutputSt
     }
 }
 
+/** Does [work]. When it takes longer than [ms], [cut] is called from another thread and must end it. What comes too late does not count. */
+internal fun <T> cutAfter(ms: Long, cut: () -> Unit, work: () -> T): T {
+    val over = CountDownLatch(1)
+    val decided = AtomicBoolean(false)
+    Thread({
+        if (!over.await(ms, TimeUnit.MILLISECONDS) && decided.compareAndSet(false, true)) {
+            Log.w("EdgeBluetooth", "No connection after $ms ms, given up")
+            try { cut() } catch (ignored: Exception) { }
+        }
+    }, "edge-connect-watch").apply { isDaemon = true }.start()
+    try {
+        val result = work()
+        if (!decided.compareAndSet(false, true)) throw IOException("Took too long")
+        return result
+    } finally {
+        decided.set(true)
+        over.countDown()
+    }
+}
+
 /**
  * Opens the chosen adapter for the engine, which closes and opens its link between waiting and recording. Many Bluetooth
  * adapters refuse a quick reconnect, so the connection is kept and handed out again. That is safe: the engine sends
@@ -100,8 +124,10 @@ class BluetoothOpener(private val context: Context) {
             val socket = device.createRfcommSocketToServiceRecord(BluetoothAccess.SERIAL_PORT)
             tried = socket
             trying = socket
-            if (ended) throw IOException("Closed")
-            socket.connect() // Up to about 12 seconds. [end] cuts it short.
+            synchronized(ONE) { // A second one waits until the first has really ended.
+                if (ended) throw IOException("Closed")
+                cutAfter(connectMs, { socket.close() }) { dial(socket) } // Usually up to about 12 seconds. [end] cuts it short.
+            }
             return Lent(BluetoothLink(socket.inputStream, socket.outputStream, chosen.address) { socket.close() }.also { link = it; if (ended) it.end() })
         } catch (e: Exception) { // Out of reach, switched off, or permission taken back.
             Log.w("EdgeBluetooth", "Adapter could not be reached", e)
@@ -139,6 +165,14 @@ class BluetoothOpener(private val context: Context) {
             if (open && !heard) link.end()
             open = false
         }
+    }
+
+    companion object {
+        private val ONE = Any() // Held while connecting, by whichever opener.
+        internal var connectMs = 15_000L // SEEN on 2026-12-30: one hung for about 155 s. Tests make it shorter.
+
+        @SuppressLint("MissingPermission")
+        internal var dial: (BluetoothSocket) -> Unit = { it.connect() } // Tests have no adapter.
     }
 }
 

@@ -1,5 +1,6 @@
 package com.edge.app
 
+import android.os.SystemClock
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -256,7 +257,7 @@ internal fun rememberGlide(scale: Gauge, goal: Float): Glide {
     // Two gauges with the same scale share the needle, so it does not jump when only the limits change.
     val glide = remember(scale.from, scale.to) { Glide(goal) }
     LaunchedEffect(glide, goal) {
-        glide.aim(goal, System.nanoTime())
+        glide.aim(goal, SystemClock.uptimeMillis() * 1_000_000) // The clock of the pictures too.
         // The phone's own setting for people who want no movement.
         if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) glide.jump()
         while (!glide.still) withFrameNanos(glide::frame)

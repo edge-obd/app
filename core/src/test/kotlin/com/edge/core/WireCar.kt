@@ -80,6 +80,9 @@ internal class WireCar(
     var battery: Pair<Int, Int>? = null
     private val atBody get() = header == "726"
 
+    /** Requests that never get a readable answer. */
+    var garbled: Set<String> = emptySet()
+
     private var opened = false // The slow start of the older ISO connection.
     val saysNothingWithoutCodes = Random(seed + 7).nextBoolean()
 
@@ -245,6 +248,7 @@ internal class WireCar(
             val own = if (bytes[0] == 3) listOf(2, 0x43, 0) else if (0x0D in bytes) listOf(3, 0x41, 0x0D, 0x11) else listOf(6, 0x41, 0, 0x11, 0x11, 0x11, 0x11)
             texts = (listOf(text(own, other = true)) + texts).let { if (random.nextBoolean()) it else it.drop(1) + it[0] }
         }
+        if (bytes.joinToString("") { "%02X".format(it) } in garbled) texts = listOf("DATA ERROR")
         var wait = .002 + random.nextDouble() * .010 // The car thinks.
         var idle = if (count > 0) 0.0 else if (adaptive) .03 else .136 // Without a count the adapter waits for more.
         if (texts.isEmpty()) { texts = listOf(if (reached || random.nextBoolean()) "NO DATA" else if (picked in setOf("ATTP6", "ATTP7")) "CAN ERROR" else "BUS ERROR"); wait = if (adaptive) .1 else .136; idle = 0.0 } // It waits once.

@@ -68,6 +68,7 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
         Brand()
         CarChoice(settings, live, actions)
         UnitChoice(settings)
+        DimCard(settings)
         ConnectionChoice(settings, live, adapter, actions)
         Card {
             Heading(Signs.RECORD, "Recording", if (recording) (if (live.state.phase == Phase.RECORDING) "Running" else "Looking for the car") else if (live.resting) "Asleep until the car drives" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", Ink.good, off = !recording && !auto)

@@ -640,7 +640,7 @@ internal fun extras(live: Runner.Live): List<Extra> {
     val most = d.misfiresBy.maxOfOrNull { it ?: 0 } ?: 0
     val battery = Extra(
         if (low) "Batt LOW" else "Battery", "${show(d.volts, if (d.voltsFine) 2 else 1)} V", if (!low) (if (Part.VOLTS in d.old) OLD else Ink.text) else if (d.voltsLevel == Level.WATCH) Ink.watch else Ink.over, voltRing(d.past),
-        cell = guide.ownReadings || d.charge != null, charge = d.charge, // Other cars do not tell the charge.
+        cell = guide.ownReadings || d.charge != null, charge = d.charge, chargeOld = Part.CHARGE in d.old, chargeAsked = live.state.phase == Phase.CONNECTING || live.state.phase == Phase.RECORDING, // Other cars do not tell the charge.
         sign = Signs.BATTERY.takeIf { low },
         split = d.volts?.let { show(it, if (d.voltsFine) 2 else 1).split(".") }?.let { (whole, rest) -> whole to ".$rest V" },
     )

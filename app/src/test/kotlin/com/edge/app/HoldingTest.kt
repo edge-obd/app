@@ -1,5 +1,6 @@
 package com.edge.app
 
+import com.edge.core.ChargeBefore
 import com.edge.core.LiveState
 import com.edge.core.Phase
 import com.edge.core.Sensor
@@ -74,6 +75,16 @@ class HoldingTest {
         assertFalse(Part.COOLANT in first.old)
         assertEquals(12.0, first.slip.value!!, .0)
         assertTrue(Part.SLIP in first.old)
+    }
+
+    @Test fun `the charge of an earlier trip is marked as old until this one has its own`() {
+        val model = DriveModel()
+        val before = model.add(state(all).copy(chargeBefore = ChargeBefore(79, 0)), 0.0)
+        assertEquals(79, before.charge)
+        assertEquals(setOf(Part.CHARGE), before.old)
+        val now = model.add(state(all).copy(charge = 74), 1.0)
+        assertEquals(74, now.charge)
+        assertTrue(now.old.isEmpty())
     }
 
     /** A hot engine whose reading is lost must not look like a cool one. */

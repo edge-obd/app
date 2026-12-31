@@ -42,7 +42,7 @@ internal class Holding {
         if (now - shownAt > STAYS_S || now < shownAt) last.clear()
         shownAt = now
         var view = read
-        val old = HashSet<Part>()
+        val old = HashSet<Part>(read.old)
         for (part in Part.entries) {
             if (part.told(read)) { if (recording) last[part] = now to read; continue } // The battery of a waiting adapter is not kept.
             val (at, before) = last[part] ?: continue

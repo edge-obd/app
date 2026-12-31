@@ -16,12 +16,12 @@ class RecallTest {
     private var clock = 100.0
 
     /** One trip with an app that was just started: seconds until the first row, and what was kept. */
-    private fun trip(folder: File, radio: Boolean, seconds: Double = 200.0, missing: Set<String> = emptySet(), chip: Boolean = true, trouble: Trouble = Trouble()): Trip {
+    private fun trip(folder: File, radio: Boolean, seconds: Double = 200.0, missing: Set<String> = emptySet(), chip: Boolean = true, trouble: Trouble = Trouble(), garbled: Set<String> = emptySet()): Trip {
         val pace = FakePace(clock)
         val began = clock
         clock += seconds + 60
         val silent = missing + setOf("0170", "016D", "015C", "0162") // The Edge does not have these.
-        val car = WireCar(pace, { key, _ -> if (key in silent) null else 1.0 }, if (chip) 4 else 3, trouble, radio = radio).apply { mixed = radio; stn = chip; longCommand = false; volts = { 13.9 } }
+        val car = WireCar(pace, { key, _ -> if (key in silent) null else 1.0 }, if (chip) 4 else 3, trouble, radio = radio).apply { this.garbled = garbled; mixed = radio; stn = chip; longCommand = false; volts = { 13.9 } }
         val known = folder.listFiles().orEmpty().toSet()
         val bench = Bench(folder, car.opener, pace, EngineSettings(minFreeBytes = 0, light = true, recall = true))
         bench.run(seconds)
@@ -34,6 +34,19 @@ class RecallTest {
 
     private fun uses(trip: Trip) = ((trip.learned as Map<*, *>)["uses"] as Number).toInt()
     private fun sure(trip: Trip) = (trip.learned as Map<*, *>)["sure"] == true
+    private fun list(trip: Trip, name: String) = ((trip.learned as Map<*, *>)[name] as List<*>).map { it.toString() }
+
+    /** What goes to the phone's own log meanwhile. */
+    private fun <T> logged(work: () -> T): Pair<T, List<String>> {
+        val lines = ArrayList<String>()
+        val handler = object : java.util.logging.Handler() {
+            override fun publish(record: java.util.logging.LogRecord) { lines.add(record.message) }
+            override fun flush() = Unit
+            override fun close() = Unit
+        }
+        LOG.addHandler(handler)
+        try { return work() to lines } finally { LOG.removeHandler(handler) }
+    }
 
     /** Two trips that found the same. One alone may have missed a reading by bad luck, and that must not stay away for good. */
     private fun learn(folder: File, radio: Boolean): Trip {
@@ -68,18 +81,39 @@ class RecallTest {
         assertEquals("the car offers less", 0, uses(trip(folder, radio = false, missing = setOf("012F"))))
     }
 
-    @Test fun `what stays away for a whole trip makes the next one ask anew`() {
+    @Test fun `only what stays away for a whole trip is dropped`() {
         val folder = temp.newFolder()
-        learn(folder, radio = true)
-        val without = trip(folder, radio = true, missing = setOf("221E1C"))
-        assertEquals("tried", without.learned)
+        val slow = learn(folder, radio = true)
+        val (without, lines) = logged { trip(folder, radio = true, missing = setOf("221E1C")) }
+        assertEquals(listOf("Learned plan kept without what never answered: 221E1C"), lines.filter { it.startsWith("Learned plan") })
         assertTrue("the others go on", without.rows.count { it.getValue("RPM").isNotEmpty() } > without.rows.size * .9)
+        assertEquals("the rest is kept", list(slow, "own") - "221E1C", list(without, "own"))
+        assertEquals(listOf(1, true), listOf(uses(without), sure(without)))
         val after = trip(folder, radio = true, missing = setOf("221E1C"))
         assertTrue("not on the list now: ${after.columns}", after.columns.none { it.startsWith("TFT") })
-        assertEquals(listOf(0, false), listOf(uses(after), sure(after)))
-        assertTrue(sure(trip(folder, radio = true, missing = setOf("221E1C"))))
-        val back = trip(folder, radio = true, missing = setOf("221E1C"))
-        assertEquals(1, uses(back))
+        assertTrue("${after.startS} after ${slow.startS}", after.startS < slow.startS * .5)
+        assertEquals(2, uses(after))
+        assertTrue("asked once more, then left alone", "221E1C" in list(after, "asked") && "221E1C" !in list(after, "own"))
+    }
+
+    @Test fun `what was dropped comes back when it answers on the next trip`() {
+        val folder = temp.newFolder()
+        val slow = learn(folder, radio = false)
+        trip(folder, radio = false, missing = setOf("221E1C"))
+        val back = trip(folder, radio = false)
+        assertTrue("${back.columns}", back.columns.any { it.startsWith("TFT") })
+        assertEquals(2, uses(back))
+        assertEquals(list(slow, "own").toSet(), list(back, "own").toSet())
+    }
+
+    @Test fun `after replies that cannot be read the whole plan is given up`() {
+        val folder = temp.newFolder()
+        learn(folder, radio = false)
+        val (bad, lines) = logged { trip(folder, radio = false, garbled = setOf("221E1C")) }
+        assertEquals("tried", bad.learned)
+        assertEquals(listOf("Learned plan given up, never answered and replies missed or not readable: 221E1C"), lines.filter { it.startsWith("Learned plan") })
+        assertTrue("the log names the request: $lines", lines.any { it.startsWith("Not readable, request 221E1C: ") })
+        assertEquals("asked anew", 0, uses(trip(folder, radio = false)))
     }
 
     @Test fun `a trip that ends at once does not trust the old answer again`() {

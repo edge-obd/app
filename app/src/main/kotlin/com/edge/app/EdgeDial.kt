@@ -1,7 +1,5 @@
 package com.edge.app
 
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,8 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,10 +24,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /** What stands on a small dial, or as words in a box where there is no room for one. */
 internal class Extra(
@@ -51,6 +57,10 @@ internal class Extra(
     val bars: List<Float?> = emptyList(), val levels: List<Level> = emptyList(),
     /** The car says how full its battery is: [charge] in percent, null until it did. */
     val cell: Boolean = false, val charge: Int? = null,
+    /** [charge] is from an earlier trip, or was not heard of for a while. */
+    val chargeOld: Boolean = false,
+    /** The car is being asked for it. Until it told, a faint pulse runs through the battery. */
+    val chargeAsked: Boolean = false,
     /** The number and a small sign for what it counts. */
     val unit: Pair<String, String>? = null,
     /** The value in two lines, the second one smaller: 14 and .23 V. */
@@ -206,7 +216,7 @@ internal fun EdgeDial(one: Extra, edge: Edge, modifier: Modifier, name: Any? = n
                 } else if (!one.quiet) Fit(one.value, inside * (if (one.bars.isEmpty() && !one.cell) .96f else .92f), 24f, subdued(one.colour), FontWeight.Bold)
                 Named(one, inside * .98f, title)
                 if (one.bars.isNotEmpty()) Cylinders(one, Modifier.padding(top = 5.dp).size(inside * .82f, radius * .46f))
-                if (one.cell) Cell(one.charge, Modifier.padding(top = 7.dp).size(inside * .76f, radius * .22f))
+                if (one.cell) Cell(one, Modifier.padding(top = 7.dp).size(inside * .76f, radius * .22f))
             }
         }
     }
@@ -231,7 +241,7 @@ private fun Hill(one: Extra, radius: Dp, hangs: Boolean, modifier: Modifier) {
                 if (!below) Named(one, room, title)
             }
             if (one.bars.isNotEmpty()) Cylinders(one, Modifier.size(inside * .72f, inside * .62f))
-            if (one.cell) Cell(one.charge, Modifier.padding(bottom = if (below) 0.dp else 10.dp).size(inside * .64f, inside * .28f))
+            if (one.cell) Cell(one, Modifier.padding(bottom = if (below) 0.dp else 10.dp).size(inside * .64f, inside * .28f))
         }
         if (below) Named(one, inside * 1.5f, title)
     }
@@ -304,9 +314,13 @@ private fun Cylinders(one: Extra, modifier: Modifier) {
     }
 }
 
-/** A battery lying on its side, as full as the car says it is, with the percentage in it. */
+/** A battery lying on its side, as full as the car says it is, with the percentage in it. Weaker when that is old. Until the car told it anew, a pulse runs through. */
 @Composable
-private fun Cell(charge: Int?, modifier: Modifier) = BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+private fun Cell(one: Extra, modifier: Modifier) = BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    val charge = one.charge
+    val old = one.chargeOld
+    val asked = one.chargeAsked && (charge == null || old)
+    val beat = if (asked) pulse() else null
     Canvas(Modifier.size(maxWidth, maxHeight)) {
         val line = 1.5.dp.toPx()
         val nub = 3.dp.toPx()
@@ -317,9 +331,46 @@ private fun Cell(charge: Int?, modifier: Modifier) = BoxWithConstraints(modifier
         if (charge != null) {
             val gap = line * 1.7f
             val full = Size(body.width - 2 * gap + line, body.height - 2 * gap + line)
-            drawRoundRect(Brush.verticalGradient(listOf(subdued(Color(0xFF2B95C9)), subdued(Color(0xFF14577C)))), Offset(gap, gap), Size(full.width * (charge / 100f).coerceIn(.06f, 1f), full.height), CornerRadius(3.dp.toPx()))
+            drawRoundRect(Brush.verticalGradient(listOf(subdued(Color(0xFF2B95C9)), subdued(Color(0xFF14577C)))), Offset(gap, gap), Size(full.width * (charge / 100f).coerceIn(.06f, 1f), full.height), CornerRadius(3.dp.toPx()), alpha = if (old) .5f else 1f)
         }
+        if (beat != null) heartLine(beat.floatValue, Offset(line * 2, line * 2), Size(body.width - 3 * line, body.height - 3 * line), if (charge == null) 1f else .5f)
     }
     // In the middle of its body, without the cap.
-    Fit(charge?.let { "$it %" } ?: DASH, maxWidth - 9.dp, 13f, subdued(Ink.text), FontWeight.Bold, Modifier.padding(end = 4.5.dp))
+    if (charge != null || !asked) Fit(charge?.let { "$it %" } ?: DASH, maxWidth - 9.dp, 13f, if (old) OLD else subdued(Ink.text), FontWeight.Bold, Modifier.padding(end = 4.5.dp))
+}
+
+/** From 0 to 1 and again, one heartbeat each. In steps and not with every picture of the screen: it may run for a long time. */
+@Composable
+private fun pulse(): FloatState {
+    val at = remember { mutableFloatStateOf(.62f) }
+    if (!LocalInspectionMode.current) LaunchedEffect(Unit) {
+        while (true) {
+            delay(BEAT_MS / BEAT_STEPS)
+            at.floatValue = (at.floatValue + 1f / BEAT_STEPS) % 1f
+        }
+    }
+    return at
+}
+
+private const val BEAT_MS = 2000L
+private const val BEAT_STEPS = 32
+
+/** One beat as a doctor's screen draws it: how far along, and how far up. */
+private val BEAT = listOf(0f to 0f, .22f to 0f, .28f to .16f, .34f to 0f, .41f to 0f, .45f to -.2f, .51f to 1f, .57f to -.5f, .61f to 0f, .70f to 0f, .77f to .26f, .84f to 0f, 1f to 0f)
+
+private fun beatAt(x: Float): Float {
+    val next = BEAT.indexOfFirst { it.first >= x }.coerceAtLeast(1)
+    val (x0, y0) = BEAT[next - 1]
+    val (x1, y1) = BEAT[next]
+    return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+}
+
+/** The line is always there, very faint. Behind [head] it is a bit brighter and fades. */
+private fun DrawScope.heartLine(head: Float, from: Offset, room: Size, strength: Float) {
+    val parts = 60
+    fun point(i: Int) = Offset(from.x + room.width * i / parts, from.y + room.height * (.60f - .42f * beatAt(i / parts.toFloat())))
+    for (i in 0 until parts) {
+        val behind = (head - i / parts.toFloat() + 1f) % 1f
+        drawLine(subdued(Color(0xFFA9B3BC)), point(i), point(i + 1), 1.4.dp.toPx(), StrokeCap.Round, alpha = strength * (.16f + .5f * (1 - behind / .55f).coerceAtLeast(0f)))
+    }
 }

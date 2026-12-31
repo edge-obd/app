@@ -281,7 +281,7 @@ class WireTest {
         val (_, none, third) = drive("none") { battery = null; longCommand = false }
         assertEquals("not used where it does not work", false, of(none, "faster")!!["used"])
         assertEquals(null, none["battery"])
-        assertTrue("two tries and no more", third.heard.count { it.header == "726" } <= 8)
+        assertTrue("two tries in two minutes", third.heard.count { it.header == "726" } <= 8)
         // SIMULATED: the engine is switched off after a minute, and the battery is asked once more.
         val offPace = FakePace()
         val left = WireCar(offPace, { key, at -> if (key == "010D" || key == "010C" && at > 160) 0.0 else MADE_UP[key] }, 4).apply { stn = true; longCommand = true; packs = true; needsPair = false; battery = 700 to 79 }

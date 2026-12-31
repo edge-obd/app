@@ -304,7 +304,8 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
             misfiresBy = if (misses.all { it == null }) emptyList() else misses.map { it?.toInt() },
             warmth = warmth,
             past = past.add(now, load, warmth, missed.value, volts, voltsLevel != Level.NONE, missLevels.any { it != Level.NONE }),
-            charge = state.charge,
+            charge = state.charge ?: state.chargeBefore?.percent,
+            old = if (state.charge == null && state.chargeBefore != null) setOf(Part.CHARGE) else emptySet(), // Told on an earlier trip.
             spark = state.reading("SPARKADV (deg)").value,
             gear = Reading(liveGear?.gear?.toDouble(), liveGear?.byInput == true),
             gearAsked = liveGear?.asked,

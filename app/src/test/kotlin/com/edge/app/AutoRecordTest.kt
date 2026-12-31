@@ -281,6 +281,7 @@ class AutoRecordTest {
         it.waits()
         it.onStartCommand(Intent(context, RecordService::class.java).setAction(RecordService.ACTION_STOP), 0, 2)
         until("rests") { Runner.live.value.resting }
+        later(2)
         Runner.start(demo = true, folder = TripStore.demoFolder(context), opener = simulatedOpener(Cars.EDGE), settings = AppSettings(context).engine())
         it.wakeups.handled("Tilt")
         assertTrue("still the demo", Runner.live.value.demo && !Runner.live.value.stopping)
@@ -294,13 +295,68 @@ class AutoRecordTest {
         val wakeups = Wakeups(context) { looks++ }
         wakeups.handled("Tilt")
         assertEquals("not asleep, nothing to wake", 0, looks)
-        repeat(5) { wakeups.on(); wakeups.handled("Tilt"); later(1) }
+        repeat(5) { wakeups.on(); later(1); wakeups.handled("Tilt") }
         assertEquals(1, looks)
         later(10)
         wakeups.on()
         wakeups.handled("Tilt")
         assertEquals(2, looks)
         wakeups.off()
+    }
+
+    /** SEEN on 2026-12-30: a tilt woke the phone 2 s after it went to sleep. */
+    @Test fun puttingThePhoneAwayDoesNotWakeItButPowerDoes() {
+        val looks = ArrayList<Boolean>()
+        val wakeups = Wakeups(context) { looks.add(it) }
+        wakeups.on()
+        wakeups.handled("Tilt")
+        wakeups.driven()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(59))
+        wakeups.handled("Tilt")
+        wakeups.driven()
+        assertEquals("only put away", emptyList<Boolean>(), looks)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        wakeups.driven()
+        assertEquals("driving off", listOf(false), looks)
+        wakeups.on()
+        context.sendBroadcast(Intent(Intent.ACTION_POWER_CONNECTED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("at once", listOf(false, true), looks)
+        wakeups.on()
+        later(1)
+        wakeups.handled("Tilt")
+        assertEquals("what was ignored does not count as a look", listOf(false, true, false), looks)
+        wakeups.off()
+    }
+
+    /** SEEN on 2026-12-30: a connect hung for about 155 s, and no state came to end the wait. */
+    @Test fun theWaitEndsByTimeAloneWhenTheEngineTellsNothing() {
+        val it = begin()
+        later(1)
+        assertTrue(awake() && !Runner.live.value.stopping)
+        later(1)
+        until("rests") { Runner.live.value.resting }
+        assertFalse(awake())
+        later(1)
+        it.wakeups.handled("Tilt")
+        assertTrue("woken", Runner.live.value.running && awake())
+        it.waits(Phase.NO_ADAPTER)
+        later(1)
+        until("rests after a minute") { Runner.live.value.resting }
+        assertFalse(awake())
+    }
+
+    @Test fun aCarThatAnswersIsNotCutOffWhileItIsAsked() {
+        val it = begin()
+        it.onState(LiveState(Phase.RECORDING))
+        it.waits()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(110))
+        it.waits(Phase.CONNECTING)
+        later(1)
+        assertFalse(Runner.live.value.resting || Runner.live.value.stopping)
+        it.onState(LiveState(Phase.RECORDING))
+        later(10)
+        assertFalse(Runner.live.value.resting || Runner.live.value.stopping)
     }
 
     @Test fun anAdapterThatComesAndGoesDoesNotKeepThePhoneAwake() {

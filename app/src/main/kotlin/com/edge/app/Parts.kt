@@ -124,6 +124,8 @@ object Signs {
     val SHARE = sign("M12 15V3.500 M8 7.500l4-4 4 4 M7 11H5v9.500h14V11h-2")
     val CHART = sign("M4 4v16h16 M7.500 15.500l4-5 3 3 5-6.500")
 
+    val MOON = sign("M19.500 14.500A8 8 0 1 1 9.500 4.500a6.500 6.500 0 0 0 10 10z")
+
     private fun sign(path: String): ImageVector = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(PathParser().parsePathString(path).toNodes(), stroke = SolidColor(Color.White), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()

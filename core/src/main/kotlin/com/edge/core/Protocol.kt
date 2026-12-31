@@ -90,7 +90,7 @@ private val VOLTS = Regex("(\\d+(?:\\.\\d+)?)V?")
 private const val MAX_REPLY = 1024
 
 /** Reaches the phone's own log. Never what the car said, only how it looked. */
-private val LOG = java.util.logging.Logger.getLogger("Edgetastic")
+internal val LOG = java.util.logging.Logger.getLogger("Edgetastic")
 private const val QUIET_MS = 50
 
 /**
@@ -303,12 +303,12 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
      * False, and the end of the adapter's good standing, unless the reply was an answer, or a readable "no", to
      * this request. A good value next to other text, such as STOPPED, is not kept either.
      */
-    private fun judge(lines: List<String>, mode: String, understood: Boolean): Boolean {
-        val fine = readable(lines) && (understood || wire.refused(lines, mode))
+    private fun judge(lines: List<String>, request: String, understood: Boolean): Boolean {
+        val fine = readable(lines) && (understood || wire.refused(lines, request.take(2)))
         if (!fine) state = State.LOST
         fill = (fill + wire.filling(lines)).coerceIn(-3, 3)
         end = (end + wire.ending(lines)).coerceIn(-3, 3)
-        if (!fine && told < 12) { told++; LOG.info("Not readable, mode $mode: ${shape(lines)}") }
+        if (!fine && told < 12) { told++; LOG.info("Not readable, request $request: ${shape(lines)}") }
         return fine
     }
 
@@ -320,7 +320,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         val data = wire.payload(lines, fill, end)
         val good = data.size == size + 2 && data[0] == 0x41 && data[1] == command.substring(2).toInt(16)
         if (good && command == PAGES[0]) alone = wire.alone(lines)
-        return if (judge(lines, "01", good) && good) data.copyOfRange(2, data.size) else null
+        return if (judge(lines, command, good) && good) data.copyOfRange(2, data.size) else null
     }
 
     /** How many data bytes this car sends for readings that are not in the standard. */
@@ -337,7 +337,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
                 val lines = exchange(key + count)
                 val data = wire.payload(lines, fill, end)
                 val good = data.size in 3..7 && data[0] == 0x41 && data[1] == key.substring(2).toInt(16)
-                if (judge(lines, "01", good) && good) data.size - 2 else null
+                if (judge(lines, key, good) && good) data.size - 2 else null
             } ?: return false
             if (size == before) {
                 learned[key] = size
@@ -353,7 +353,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         val lines = exchange(group.command)
         val readings = groupOf(wire.payload(lines, fill, end), group.keys)
         if (group.command.length % 2 == 1 && group.command.last() == '1' && firstOnly(lines)) cutShort++
-        return if (judge(lines, "01", readings != null) && readings != null) readings else emptyMap()
+        return if (judge(lines, group.command, readings != null) && readings != null) readings else emptyMap()
     }
 
     private fun sample(keys: List<String>): Map<String, Double> {
@@ -373,7 +373,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         if (straight) direct = ++directMisses <= 3 // Until this one is answered. After three in a row the old way is used again.
         val lines = exchange(if (key in car.quick && key !in slow) key + "1" else if (straight) directly(key) else key)
         val value = ownOf(wire.payload(lines, fill, end), key, car.own.getValue(key))
-        if (!judge(lines, "22", value != null)) return null
+        if (!judge(lines, key, value != null)) return null
         if (straight) { directMisses = 0; direct = true }
         return value
     }
@@ -382,6 +382,24 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
     private var direct = false
     private var directMisses = 0
     private var chip: String? = null
+
+    private fun askChip() = exchange(WHICH_CHIP).firstOrNull { it.startsWith("STN") }?.take(NAME_CHARS)
+
+    /**
+     * Its name is asked for once when a trip begins, and later trips take that over. Missed there, the second way to the battery would
+     * stay closed for all of them, so it is asked again. Only the adapter hears it, and the whole setup follows.
+     */
+    private fun chipKnown(): Boolean {
+        if (chip != null) return true
+        try {
+            ensureReady()
+            chip = askChip()
+        } catch (e: AdapterError) {
+            // Not known then.
+        }
+        state = State.LOST
+        return chip != null
+    }
 
     /** Milliseconds per request of three readable ones in a row, or null. */
     private fun timed(read: () -> Boolean): Double? {
@@ -404,7 +422,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         val result = linkedMapOf<String, Any?>("chip" to null)
         try {
             ensureReady()
-            chip = exchange(WHICH_CHIP).firstOrNull { it.startsWith("STN") }?.take(NAME_CHARS)
+            chip = askChip()
         } catch (e: AdapterError) {
             // Not known then.
         }
@@ -416,7 +434,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         val key = found.firstOrNull { it !in car.quick && it !in slow } ?: return result
         fun ask(command: String): Boolean {
             val lines = exchange(command)
-            return judge(lines, "22", ownOf(wire.payload(lines, fill, end), key, car.own.getValue(key)) != null) && ready
+            return judge(lines, key, ownOf(wire.payload(lines, fill, end), key, car.own.getValue(key)) != null) && ready
         }
         val before = timed { ask(key) }
         val after = timed { ask(directly(key)) }
@@ -426,7 +444,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         result["new_ms"] = after
         result["used"] = direct
         if (direct && found.containsAll(PACK)) for (command in PACKS) {
-            val together = timed { exchange(command).let { judge(it, "22", packOf(wire.payload(it, fill, end)) != null) } }
+            val together = timed { exchange(command).let { judge(it, "22" + PACK.joinToString("") { code -> code.drop(2) }, packOf(wire.payload(it, fill, end)) != null) } }
             result["three_ms"] = together ?: continue
             result["three_by"] = command.last().toString()
             break
@@ -454,11 +472,12 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
     /**
      * Battery age and charge, or null. Takes about a second, so only while the car stands. Whatever happens, the engine
      * computer is asked nothing before the adapter has answered ATI and the whole setup, which also leads back to it.
+     * [ways]: plain, or as a pair of addresses. Which one the car answers is only known after it did.
      */
-    fun readBattery(): BatteryWatch? {
+    fun readBattery(ways: List<Boolean> = listOf(false, true)): BatteryWatch? {
         val found = HashMap<String, Int>()
-        for (paired in if (chip == null) listOf(false) else listOf(false, true)) {
-            if (pace.stopped) break
+        for (paired in ways) {
+            if (pace.stopped || paired && !chipKnown()) break
             try {
                 ensureReady()
                 accept(BODY)
@@ -603,7 +622,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
             val got = try {
                 val lines = exchange(command)
                 val answer = read(wire.payload(lines, fill, end))
-                if (!judge(lines, command.take(2), answer != null)) continue
+                if (!judge(lines, command, answer != null)) continue
                 answer
             } catch (e: AdapterError) {
                 continue // The next round sets the adapter up again first.
@@ -940,7 +959,7 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         val lines = exchange(request)
         val tests = testsOf(wire.payload(lines, fill, end), request.substring(2).toInt(16))
         // A whole answer without this count is no trouble on the wire, and no reason to set the adapter up again.
-        return if (judge(lines, "06", tests != null)) tests?.firstOrNull { it.test == THIS_DRIVE }?.value?.toDouble() else null
+        return if (judge(lines, request, tests != null)) tests?.firstOrNull { it.test == THIS_DRIVE }?.value?.toDouble() else null
     }
 
     fun fordSupported(only: Set<String>? = null): List<String> {

@@ -178,6 +178,10 @@ internal fun Pages(
         Box(Modifier.fillMaxSize().safeDrawingPadding()) { TourScreen(live.car) { touring = false } }
         return
     }
+    val drive = pager.settledPage == Screen.DRIVE.ordinal
+    // While all about a gauge lies over the page too: that is still the Drive page.
+    NightDim(drive, warns(shown.drive, Guides.of(shown.car)))
+    val byHand = dimsByHand()
     val tour = { touring = true }
     // Only where a finger does it: on the Drive page.
     val swipe: ((Int) -> Unit)? = if (live.scenes > 1 && pager.targetPage == 0) Runner::slide else null
@@ -206,7 +210,7 @@ internal fun Pages(
                 HorizontalPager(pager, modifier, userScrollEnabled = !moving, key = { Screen.entries[it] }) { page ->
                     // The page next to this one is already built during a slide. It must not act until it is the one in view.
                     val here by remember(page) { derivedStateOf { pager.settledPage == page } }
-                    Box(Modifier.fillMaxSize().then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide).then(asking?.let { Modifier.listens(it) } ?: Modifier) else Modifier)) {
+                    Box(Modifier.fillMaxSize().then(if (Screen.entries[page] == Screen.DRIVE) byHand else Modifier).then(if (live.demo && Screen.entries[page] == Screen.DRIVE) Modifier.slides(Orientation.Vertical, Runner::slide).then(asking?.let { Modifier.listens(it) } ?: Modifier) else Modifier)) {
                         when (Screen.entries[page]) {
                             Screen.DRIVE -> DriveScreen(shown, stale, adapter, actions, strip = !sideways) { go(Screen.SETTINGS) }
                             Screen.TRIPS -> TripsScreen(live, here)

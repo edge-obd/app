@@ -177,6 +177,57 @@ class BluetoothTest {
         opener.end()
     }
 
+    @Test fun `a connect that hangs is cut, and one that is in time is not`() {
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val hung = assertThrows(IOException::class.java) { cutAfter<Unit>(50, { closed.countDown() }) { closed.await(); throw IOException("socket closed") } }
+        assertEquals("socket closed", hung.message)
+        val again = java.util.concurrent.CountDownLatch(1)
+        assertThrows("too late does not count", IOException::class.java) { cutAfter(50, { again.countDown() }) { again.await() } }
+        val cuts = java.util.concurrent.atomic.AtomicInteger()
+        assertEquals(7, cutAfter(200, { cuts.incrementAndGet() }) { 7 })
+        Thread.sleep(400)
+        assertEquals(0, cuts.get())
+    }
+
+    @Test fun `a hanging adapter is let go and a second connect waits for the first`() {
+        AppSettings(context).bluetooth = lx
+        val real = BluetoothOpener.dial
+        val usual = BluetoothOpener.connectMs
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val told = java.util.Collections.synchronizedList(ArrayList<String>())
+        BluetoothOpener.connectMs = 200
+        BluetoothOpener.dial = { socket ->
+            val now = running.incrementAndGet()
+            if (now > most.get()) most.set(now)
+            try {
+                if (calls.incrementAndGet() == 1) {
+                    socket.connect() // From here on it hangs until somebody closes it.
+                    val end = System.currentTimeMillis() + 10_000
+                    while (socket.isConnected && System.currentTimeMillis() < end) Thread.sleep(5)
+                    if (!socket.isConnected) told.add("closed")
+                }
+                Thread.sleep(100)
+                throw IOException("socket closed")
+            } finally {
+                running.decrementAndGet()
+            }
+        }
+        try {
+            val openers = List(2) { AdapterOpener(context) }
+            val threads = openers.map { opener -> Thread { try { opener.open(115200) } catch (e: LinkProblem) { told.add(e.message.orEmpty()) } }.apply { start() } }
+            threads.forEach { it.join(20_000) }
+            assertEquals("both came back: $told", 3, told.size)
+            assertEquals("closed", told[0])
+            assertTrue("$told", told.drop(1).all { "does not answer" in it })
+            assertEquals("never two at once", 1, most.get())
+        } finally {
+            BluetoothOpener.dial = real
+            BluetoothOpener.connectMs = usual
+        }
+    }
+
     @Test fun `what is wrong is said in words, and never as a cable`() {
         val opener = AdapterOpener(context)
         assertNull("no cable and nothing chosen", opener.open(115200))

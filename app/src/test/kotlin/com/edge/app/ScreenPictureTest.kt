@@ -156,6 +156,21 @@ class ScreenPictureTest {
         }
     }
 
+    /** Until the car told how full its battery is, a faint pulse says that it is being asked. SIMULATED. */
+    @Test fun batteryStillAsked() {
+        val none = DriveView(coolant = Reading(64.0), trans = Reading(41.0), oil = Reading(58.0, unproven = true), warmth = .4, engineRunning = true, volts = 14.2, load = 12.0)
+        fun live(drive: DriveView, phase: Phase = Phase.RECORDING) = Runner.Live(running = true, state = LiveState(phase = phase, seconds = 24.0), drive = drive, receivedAt = android.os.SystemClock.elapsedRealtime())
+        for ((way, size) in listOf("upright" to "w360dp-h752dp-xhdpi", "sideways" to "w752dp-h360dp-land-xhdpi")) {
+            val drawn = listOf("asked" to live(none), "before" to live(none.copy(charge = 82, old = setOf(Part.CHARGE))), "told" to live(none.copy(charge = 82)), "nobody" to live(none, Phase.WAITING)).associate { (name, one) ->
+                name to page("battery-$name-$way", size) { Pages(one, one, false, false, AdapterStatus.READY, LocalContext.current as MainActivity) }.also {
+                    assertEquals("$name-$way $said", name == "before" || name == "told", said.keys.any { "82 %" in it })
+                }
+            }
+            assertFalse("the pulse is seen", drawn["asked"]!!.sameAs(drawn["nobody"]!!))
+            assertFalse("a charge of before looks weaker", drawn["before"]!!.sameAs(drawn["told"]!!))
+        }
+    }
+
     /** The battery of the parked car on Health, with the demo's made-up values. */
     @Test fun vampireDrain() {
         val now = 1_800_000_000_000

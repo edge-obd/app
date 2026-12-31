@@ -74,7 +74,12 @@ data class BatteryWatch(
     val chargePercent: Int?,
     /** The same once more after the engine was switched off: what the battery had when the car was left. Null when that was not read. */
     val lastPercent: Int? = null,
+    /** How far into the trip [chargePercent] was read, in seconds. Null when that was not noted. */
+    val chargeAt: Double? = null,
 )
+
+/** The charge the car told on an earlier trip, and when. Only for the screen: on this trip nothing was read yet. */
+data class ChargeBefore(val percent: Int, val utcMillis: Long)
 
 /** The newest reading of the trouble codes, asked for with [DriveEngine.readCodes]. */
 data class CodeState(
@@ -100,8 +105,10 @@ data class LiveState(
     val seconds: Double = 0.0,
     val tripId: String? = null,
     val codes: CodeState = CodeState(),
-    /** How full the car's own sensor says its battery is, in percent. Read once in a trip, while the car stands. */
+    /** How full the car's own sensor says its battery is, in percent. Read on this trip, once, while the car stands. */
     val charge: Int? = null,
+    /** What it said on an earlier trip, until [charge] is there. Null when that is too long ago, or was another car. */
+    val chargeBefore: ChargeBefore? = null,
     /** The profile in use, from [Phase.CONNECTING] on. With [EngineSettings.readType] it can change until the trip begins. */
     val car: CarProfile? = null,
     /** What the car said it is, such as "2019 Ford Escape 1.5L EcoBoost". Null when it did not tell, or was not asked. */

@@ -32,9 +32,10 @@ internal class Wakeups(private val context: Context, private val onWake: (sure: 
     private val hands = sensors?.getSensorList(Sensor.TYPE_ALL).orEmpty().filter { it.type in HANDS && it.isWakeUpSensor }
     private var armed = false
     private var quietUntil = 0L
+    private var settledAt = 0L // Until then the phone is only being put away.
 
     private val moved = object : TriggerEventListener() { // Android calls it once, then it has to be set again.
-        override fun onTrigger(event: TriggerEvent?) = wake("motion", false)
+        override fun onTrigger(event: TriggerEvent?) = driven()
     }
     private val handled = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) = handled(event.sensor.name)
@@ -54,9 +55,14 @@ internal class Wakeups(private val context: Context, private val onWake: (sure: 
     /** A phone that is carried about all day must not look for the car each time. Driving off still wakes it. */
     internal fun handled(name: String) {
         val now = SystemClock.elapsedRealtime()
-        if (!armed || now < quietUntil) return
+        if (!armed || now < settledAt || now < quietUntil) return
         quietUntil = now + QUIET_MS
         wake(name, false)
+    }
+
+    /** Motion in the first minute does not count, but the next one must. */
+    internal fun driven() {
+        if (armed && SystemClock.elapsedRealtime() < settledAt) motion?.let { sensors?.requestTriggerSensor(moved, it) } else wake("motion", false)
     }
 
     private fun wake(why: String, sure: Boolean) {
@@ -69,6 +75,7 @@ internal class Wakeups(private val context: Context, private val onWake: (sure: 
     fun on() {
         if (armed) return
         armed = true
+        settledAt = SystemClock.elapsedRealtime() + SETTLE_MS
         val events = IntentFilter(Intent.ACTION_POWER_CONNECTED).apply { addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED) }
         ContextCompat.registerReceiver(context, power, events, ContextCompat.RECEIVER_NOT_EXPORTED)
         // Bluetooth is a program of its own on the phone, so this one has to be exported. No other app may send this message.
@@ -91,6 +98,9 @@ internal class Wakeups(private val context: Context, private val onWake: (sure: 
         /** Tilt, and Samsung's own "wake up motion", which other makers do not have. */
         private val HANDS = setOf(22, 65590)
         internal const val QUIET_MS = 10 * 60_000L
+
+        /** SEEN on 2026-12-30: a tilt woke the phone 2 s after it went to sleep. */
+        internal const val SETTLE_MS = 60_000L
 
         /** The hands-free set or the radio of a car, and not headphones or the adapter. */
         @SuppressLint("MissingPermission")

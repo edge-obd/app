@@ -26,6 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * Frames of the running demo for the animated pictures in the README. All values are SIMULATED: the README says so under the pictures, which show the pages as they look in the car.
@@ -64,12 +65,12 @@ class DemoFramesTest {
     }
 
     /**
-     * The same for a film that has to run smoothly: real time, 30 pictures a second, one long drive. EDGE_SMOOTH names the scene, so that each can be drawn by itself.
+     * The same for a film that has to run smoothly: real time, 30 pictures a second, one long drive. EDGE_SMOOTH names the scenes to draw, with commas between.
      * MEASURED: everything but the readings with a list of points. SIMULATED: these, a straight line from point to point (second of the scene to value).
      */
     @Test fun smooth() {
-        val only = System.getenv("EDGE_SMOOTH")
-        fun want(name: String) = only == null || only == name
+        val only = System.getenv("EDGE_SMOOTH")?.split(",")
+        fun want(name: String) = only == null || name in only
         val coolant = listOf(-25.0 to 84.0, 0.0 to 109.2, 2.5 to 111.0, 6.5 to 113.6)
         val trim = listOf(-5.0 to 8.0, 0.0 to 14.0, 2.2 to 21.2, 4.0 to 25.2, 6.5 to 28.0)
         if (want("smooth-drive")) smoothScene("pull.csv", 1596.0, 17.0, "smooth-drive", emptyMap())
@@ -78,7 +79,23 @@ class DemoFramesTest {
         if (want("smooth-trim")) smoothScene("calm.csv", 1110.5, 6.5, "smooth-trim", mapOf("LTFT1" to listOf(-5.0 to 9.4, 6.5 to 9.4), "STFT1" to trim.map { it.first to it.second - 9.4 }))
     }
 
-    private fun smoothScene(drive: String, from: Double, long: Double, file: String, laidOver: Map<String, List<Pair<Double, Double>>>) {
+    /** Single pictures for a post in the US: °F, sharp, two a second. The same drives, readings and faults laid over as in [smooth]. */
+    @Test fun stills() {
+        val settings = AppSettings(RuntimeEnvironment.getApplication())
+        settings.fahrenheit = true
+        Units.fahrenheit = true
+        try {
+            val coolant = listOf(-25.0 to 84.0, 0.0 to 109.2, 2.5 to 111.0, 6.5 to 113.6)
+            smoothScene("pull.csv", 1596.0, 16.0, "still-drive", emptyMap(), "w360dp-h752dp-xxhdpi", 2)
+            smoothScene("pull.csv", 1596.0, 16.0, "still-sideways", emptyMap(), "w800dp-h360dp-land-xxhdpi", 2)
+            smoothScene("calm.csv", 1098.5, 6.5, "still-coolant", mapOf("ECT" to coolant, "CHT2" to coolant.map { it.first to it.second + 12 }), "w360dp-h752dp-xxhdpi", 2)
+        } finally {
+            settings.fahrenheit = false
+            Units.fahrenheit = false
+        }
+    }
+
+    private fun smoothScene(drive: String, from: Double, long: Double, file: String, laidOver: Map<String, List<Pair<Double, Double>>>, size: String = "w360dp-h752dp-xhdpi", perSecond: Int = 30) {
         val out = System.getenv("EDGE_FRAMES")
         val drives = System.getenv("EDGE_DRIVES")
         assumeTrue(out != null && drives != null)
@@ -105,7 +122,7 @@ class DemoFramesTest {
             at - from to Runner.Live(true, true, state, model.add(state, 1000.0 + at).copy(charge = 85))
         }
         assertTrue("$file: only ${states.size} states", states.size > 60)
-        film(File(out!!, file), "w360dp-h752dp-xhdpi", states, 0.0..long - 1 / 30.0, 30) { live, screen -> DriveScreen(live, false, AdapterStatus.NONE, screen) }
+        film(File(out!!, file), size, states, 0.0..long - 1.0 / perSecond, perSecond) { live, screen -> DriveScreen(live, false, AdapterStatus.NONE, screen) }
     }
 
     private fun recordedScene(drive: String, from: Double, file: String, fault: String?, laidOver: Set<String>) {
@@ -181,31 +198,44 @@ class DemoFramesTest {
     private fun film(folder: File, size: String, states: List<Pair<Double, Runner.Live>>, part: ClosedFloatingPointRange<Double>, perSecond: Int = 12, page: @Composable (Runner.Live, MainActivity) -> Unit) {
         folder.mkdirs()
         RuntimeEnvironment.setQualifiers(size)
+        // A picture every 16 ms, and only when the clock is moved here. Otherwise the clock runs on by itself until every needle stands still, and the film jumps from reading to reading.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         val looper = shadowOf(Looper.getMainLooper())
         val history = History(Guides.of(states.first().second.car).graphs)
         val shown = mutableStateOf(states.first().second.copy(demo = false))
         screen.get().setContent { EdgeTheme { Surface(color = Ink.back, contentColor = Ink.text) { page(shown.value, screen.get()) } } }
+        looper.idleFor(Duration.ofMillis(300)) // Without it the page has no size yet.
         val view = screen.get().window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         var next = 0
         var first: Bitmap? = null
-        for (n in 0..(part.endInclusive * perSecond).toInt()) {
+        var before: Bitmap? = null
+        var moved = 0
+        var drawn = 0
+        val begin = SystemClock.uptimeMillis()
+        // Three seconds before the first picture, so that no needle still comes from an old value.
+        for (n in -3 * perSecond..(part.endInclusive * perSecond).toInt()) {
             val time = n.toDouble() / perSecond
             while (next < states.size && states[next].first <= time) {
                 val (at, live) = states[next++]
                 if (live.state.phase == Phase.RECORDING) history.add(live.state, live.drive, at)
                 shown.value = live.copy(demo = false, receivedAt = SystemClock.elapsedRealtime(), history = history)
             }
-            // In small steps, so that the needles are drawn as on a phone.
-            repeat(4) { looper.idleFor(Duration.ofNanos(1_000_000_000L / perSecond / 4)) }
+            looper.idleFor(Duration.ofMillis(begin + ((n + 1 + 3 * perSecond) * 1000L / perSecond) - SystemClock.uptimeMillis()))
             if (time < part.start) continue
             bitmap.eraseColor(0)
             view.draw(Canvas(bitmap))
             if (first == null) first = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            drawn++
+            if (before?.sameAs(bitmap) == false) moved++
+            before = bitmap.copy(Bitmap.Config.ARGB_8888, false)
             File(folder, "%06d.png".format(((time - part.start) * 1000).toInt())).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        println("${folder.name}: $moved of $drawn pictures differ from the one before")
         assertFalse("${folder.name}: nothing moved in this film", first!!.sameAs(bitmap))
+        assertTrue("${folder.name}: the needles jump, only $moved of $drawn pictures are new", moved > drawn / 2)
         screen.pause().stop().destroy()
         repeat(20) { looper.idleFor(Duration.ofMillis(50)) } // Compose keeps its dispatcher: unfinished work would stop the next film.
     }

@@ -68,7 +68,12 @@ private const val SLOW_ROOM = .16 // Requests a second for the readings that exp
 private const val QUICK_ROOM = .35
 private const val STOOD_S = 4.0 // The recording pauses while codes are read, so only at a real stop.
 private const val LEFT_AFTER_S = 20.0 // Longer than the engine rests at a traffic light most times. Read once in a trip.
-private const val BATTERY_AFTER_S = 20.0 // Into the trip, and only while the car stands.
+/** Into the trip, and only while the car stands: most trips begin so. The speed comes round again only after everything had its first turn, so the dials have their values by then. */
+private const val BATTERY_AFTER_S = 5.0
+private val BATTERY_AGAIN_S = listOf(60.0, 60.0, 120.0) // After each try without a charge. From then on [BATTERY_LATER_S].
+private const val BATTERY_LATER_S = 300.0
+private const val BATTERY_PAUSE_S = 3.0 // Between the two ways of asking, so that the dials never wait for both.
+private const val CHARGE_KEPT_MS = 7 * 86_400_000L // An older charge says nothing about today.
 private const val ENGINE_OFF = "engine off"
 private const val JUST_PARKED_S = 600.0 // An answer of a car that parked this short a time ago is no new trip while its engine is off.
 
@@ -341,7 +346,7 @@ internal class Engine(
 
     private var doubt = false
     private var trying = false
-    private var learnedNow: (() -> Map<String, Any?>?)? = null
+    private var learnedNow: ((without: Set<String>) -> Map<String, Any?>?)? = null
 
     private var lampKnown: Lamp? = null
     private var lampDue = 0.0
@@ -355,21 +360,55 @@ internal class Engine(
     private var codesDue = 0.0
     private var earlierCodes: List<Map<String, Any?>> = emptyList() // Guarded by lock.
 
-    private var batteryTries = 0
+    private var batteryWanted = false // Until the car told its charge on this trip.
+    private var batteryMisses = 0
+    private var batteryPaired = false // The way the car answered last.
+    private var batteryOther = false // The other way is still to be tried.
     private var batteryDue = 0.0
     private var batteryRead: Map<String, Any?>? = null
     private var leftRead = false
 
-    /** Once per trip, and once more a minute later if it did not work. */
+    private var chargeOf: CarProfile? = null // The car that [chargeTold] is about.
+    private var chargeTold: ChargeBefore? = null
+
+    /** What this car told last, also before the app was started anew. */
+    private fun chargeBefore(): ChargeBefore? {
+        if (!car.hasBattery) return null
+        if (chargeOf !== car) {
+            chargeOf = car
+            chargeTold = lastCharge()
+        }
+        return chargeTold?.takeIf { pace.utcMillis() - it.utcMillis in 0..CHARGE_KEPT_MS }
+    }
+
+    /** From the newest trip that knew. */
+    private fun lastCharge(): ChargeBefore? = lastInfos().firstNotNullOfOrNull { info ->
+        val battery = info["battery"] as? Map<*, *> ?: return@firstNotNullOfOrNull null
+        val start = (info["start_utc"] as? Number)?.toDouble() ?: return@firstNotNullOfOrNull null
+        fun of(name: String, at: String) = (battery[name] as? Number)?.let { ChargeBefore(it.toInt(), ((start + ((battery[at] as? Number)?.toDouble() ?: 0.0)) * 1000).toLong()) }
+        of("last", "lastT") ?: of("charge", "t")
+    }
+
+    /** The car told it now. */
+    private fun charged(percent: Int) {
+        batteryWanted = false
+        chargeOf = car
+        chargeTold = ChargeBefore(percent, pace.utcMillis())
+        show(live.copy(charge = percent, chargeBefore = null))
+    }
+
+    /** Until the car told its charge once on this trip. After each miss the next try comes later. The days alone are no charge. */
     private fun batteryNow(adapter: Adapter) {
-        batteryTries--
-        batteryDue = pace.now() + 60
-        val battery = adapter.readBattery() ?: return
-        batteryTries = 0
-        val read: Map<String, Any?> = linkedMapOf("t" to rounded(pace.now() - began, 2), "days" to battery.days, "charge" to battery.chargePercent)
+        val paired = batteryPaired != batteryOther
+        val battery = adapter.readBattery(listOf(paired))
+        batteryOther = battery == null && !batteryOther
+        batteryDue = pace.now() + if (batteryOther) BATTERY_PAUSE_S else BATTERY_AGAIN_S.getOrElse(batteryMisses++) { BATTERY_LATER_S }
+        if (battery == null) return
+        batteryPaired = paired
+        val read: Map<String, Any?> = linkedMapOf("t" to rounded(pace.now() - began, 2), "days" to (battery.days ?: batteryRead?.get("days")), "charge" to battery.chargePercent)
         batteryRead = read
         keep("battery", read)
-        battery.chargePercent?.let { show(live.copy(charge = it)) }
+        battery.chargePercent?.let(::charged)
     }
 
     /** Once more when the engine was switched off, so that two trips tell what the battery lost while the car was parked. */
@@ -377,7 +416,7 @@ internal class Engine(
         leftRead = true
         val battery = adapter.readBattery() ?: return
         keep("battery", LinkedHashMap(batteryRead ?: linkedMapOf("days" to battery.days)).apply { put("lastT", rounded(pace.now() - began, 2)); put("last", battery.chargePercent) })
-        battery.chargePercent?.let { show(live.copy(charge = it)) }
+        battery.chargePercent?.let(::charged)
     }
 
     private fun keep(codes: TroubleCodes) {
@@ -507,8 +546,10 @@ internal class Engine(
         val faster = if (ford.isNotEmpty() && learned == null) adapter.tryFaster(ford) else null
         val asked = if (learned == null) wanted else (learned.asked + wanted).distinct()
         val own = if (learned == null) ford else (learned.own + ford).distinct()
-        learnedNow = if (!settings.recall) null else { ->
-            adapter.learnedNow(keys, groups, asked, own, if (settings.fordReads) cylinders else null, learned?.uses ?: 0)?.let { now ->
+        learnedNow = if (!settings.recall) null else { without ->
+            // Ford's own that are left out count as never asked, so the next trip asks for them once more. A group is read one at a time then.
+            val left = groups.mapNotNull { group -> if (group.keys.none { it in without }) group else if (group.command != null) Group(group.interval, group.keys, null) else null }
+            adapter.learnedNow(keys, left, asked - without, own - without, if (settings.fordReads) cylinders - without else null, learned?.uses ?: 0)?.let { now ->
                 // Complete, or the same found twice: a reading that was only missed once must not stay away for good.
                 val whole = groups.all { it.command != null } && own.size == asked.size
                 now + ("sure" to (whole || learned != null || kept != null && sameAnswers(kept, now)))
@@ -565,7 +606,9 @@ internal class Engine(
             if (settings.light) info["light"] = true
             if (trying) info["learned"] = "tried"
             if (faults.isNotEmpty()) info["watched"] = watchedNow()
-            batteryTries = if (settings.fordReads && car.hasBattery) 2 else 0
+            batteryWanted = settings.fordReads && car.hasBattery
+            batteryMisses = 0
+            batteryOther = false
             batteryDue = start + BATTERY_AFTER_S
             batteryRead = null
             leftRead = !(settings.fordReads && car.hasBattery)
@@ -578,7 +621,7 @@ internal class Engine(
                 marks = newMarks
                 trip = info
             }
-            show(LiveState(Phase.RECORDING, "", live.volts, sensors, rows = 0, seconds = 0.0, tripId = id, codes = live.codes, charge = live.charge, car = car, foundName = live.foundName, typeUnknown = live.typeUnknown))
+            show(LiveState(Phase.RECORDING, "", live.volts, sensors, rows = 0, seconds = 0.0, tripId = id, codes = live.codes, chargeBefore = chargeBefore(), car = car, foundName = live.foundName, typeUnknown = live.typeUnknown))
             var ended = "stopped"
             try {
                 ended = loop(adapter, lead, slower, fordSlower, sensors.map { it.id }, stream, start)
@@ -635,7 +678,8 @@ internal class Engine(
         private var failures = 0
 
         /** An answer that was lost once is asked for again soon. One that fails twice in a row waits for its usual time. */
-        fun lost(now: Double) {
+        fun lost(now: Double, readable: Boolean) {
+            if (!readable) garbled = true
             if (++failures == 1) again = now + AGAIN_S
             if (!answered && failures >= NEVER) dead = mayDie
         }
@@ -647,6 +691,10 @@ internal class Engine(
         /** Only for what was taken over from an earlier trip: it never answered on this one. */
         var mayDie = false
         var dead = false
+            private set
+
+        /** A reply was missed or not readable, and not a clear "no". */
+        var garbled = false
             private set
 
         /** Nothing was heard for long: the last answer is no longer shown, and it is asked for as if it never was. */
@@ -670,6 +718,8 @@ internal class Engine(
         var lifetime = 0.0
         var reading: Map<String, Double>? = null
     }
+
+    private fun namesOf(items: List<Slower>) = items.joinToString(" ") { item -> item.keys.joinToString(" ").ifEmpty { PLUG_VOLTS.id } }
 
     /** What this row reads after the first group: one slower group and about [FORD_PER_ROW] others, each with what belongs beside it. */
     private fun turn(slower: List<Slower>, ford: List<Slower>, now: Double, working: Boolean, stir: Double, wide: Boolean): List<Slower> {
@@ -782,7 +832,7 @@ internal class Engine(
                         emptyMap<String, Double>()
                     }
                     if (reading.isEmpty()) {
-                        item.lost(now)
+                        item.lost(now, adapter.ready)
                         missed = true // The adapter may still be busy. Get back in step before the next request.
                         break
                     }
@@ -808,8 +858,14 @@ internal class Engine(
                 heardAt = now
                 rows++
                 if (rows >= RECALL_ROWS && rows >= 4 * gone && learnedNow != null) {
-                    // It works. Kept for the next trip, unless something taken over never answered: then the next one asks anew.
-                    if ((slower + ford).none { it.dead }) learnedNow?.invoke()?.let { synchronized(lock) { keep("learned", it) } }
+                    // It works. Kept for the next trip without what the car clearly refused each time. After bad replies the next one asks everything anew.
+                    val silent = (slower + ford).filter { it.dead }
+                    val bad = silent.filter { it.garbled }
+                    if (bad.isNotEmpty()) LOG.info("Learned plan given up, never answered and replies missed or not readable: ${namesOf(bad)}")
+                    else {
+                        if (silent.isNotEmpty()) LOG.info("Learned plan kept without what never answered: ${namesOf(silent)}")
+                        learnedNow?.invoke(silent.flatMap { it.keys }.toSet())?.let { synchronized(lock) { keep("learned", it) } }
+                    }
                     learnedNow = null
                     doubt = false
                 }
@@ -829,7 +885,8 @@ internal class Engine(
                     show(live.copy(message = "", volts = values["0142"] ?: values[PLUG_VOLTS.id], latest = latest, readAt = latest.keys.associateWith { readAt[it] ?: elapsed }, rows = rows, seconds = elapsed))
                 }
                 stoodSince = if (values["010D"] == 0.0) stoodSince ?: now else null
-                if (batteryTries > 0 && now >= batteryDue && !missed && adapter.ready && values["010D"] == 0.0) batteryNow(adapter)
+                // The speed must be of this very row: one that is only kept can still say 0 when the car has driven off.
+                if (batteryWanted && now >= batteryDue && !missed && adapter.ready && values["010D"] == 0.0 && readAt["010D"] == elapsed) batteryNow(adapter)
                 else if (ran && !leftRead && !missed && adapter.ready && offSince.let { it != null && now - it >= LEFT_AFTER_S }) batteryLeft(adapter)
                 else if (now >= lampDue && !missed && adapter.ready) lampNow(adapter)
                 else if (codesNews && codesTries > 0 && now >= codesDue && !missed && adapter.ready && stoodSince != null && now - stoodSince >= STOOD_S) codesAlone(adapter)

@@ -129,7 +129,7 @@ fun codeHistoryOf(trips: List<TripSummary>): CodeHistory {
 fun batteryOf(info: File?): BatteryWatch? = try {
     info?.let { JSONObject(it.readText()).optJSONObject("battery") }?.let { told ->
         fun number(name: String) = if (told.has(name) && !told.isNull(name)) told.getInt(name) else null
-        BatteryWatch(number("days"), number("charge"), number("last")).takeIf { it.days != null || it.chargePercent != null }
+        BatteryWatch(number("days"), number("charge"), number("last"), told.optDouble("t").takeIf { !it.isNaN() }).takeIf { it.days != null || it.chargePercent != null }
     }
 } catch (ignored: IOException) {
     null
@@ -144,6 +144,9 @@ fun batteryLines(trips: List<TripSummary>, day: (Long?) -> String): List<String>
         "${day(trip.startMillis)}: $charge, ${trip.battery.days?.let { "$it days in the car" } ?: "age not told"}."
     }
 
+/** Read later than this into a drive, the generator has already filled some of what the stop took. */
+private const val FRESH_S = 180.0
+
 /** When this drive ended. */
 private val TripSummary.endMillis get() = startMillis!! + (seconds * 1000).toLong()
 
@@ -151,7 +154,7 @@ private val TripSummary.endMillis get() = startMillis!! + (seconds * 1000).toLon
 fun parkedOf(trips: List<TripSummary>, plug: List<PlugReading> = emptyList()): Drain? {
     val told = trips.filter { it.startMillis != null }.sortedBy { it.startMillis }
     return told.zipWithNext().reversed().firstNotNullOfOrNull { (left, back) ->
-        drainOf(left.endMillis, back.startMillis!!, left.battery?.let { it.lastPercent ?: it.chargePercent }, back.battery?.chargePercent, plug)?.takeIf { it.lost != null }
+        drainOf(left.endMillis, back.startMillis!!, left.battery?.let { it.lastPercent ?: it.chargePercent }, back.battery?.takeIf { (it.chargeAt ?: 0.0) <= FRESH_S }?.chargePercent, plug)?.takeIf { it.lost != null }
     }
 }
 

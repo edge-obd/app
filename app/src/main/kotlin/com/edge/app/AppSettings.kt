@@ -6,7 +6,9 @@ import android.net.Uri
 import com.edge.core.DriveLine
 import com.edge.core.CarProfile
 import com.edge.core.Cars
+import com.edge.core.DimChoice
 import com.edge.core.EngineSettings
+import com.edge.core.Flip
 import com.edge.core.LiveState
 
 /** Where finished trips go. */
@@ -86,6 +88,21 @@ class AppSettings(context: Context) {
     var miles: Boolean?
         get() = if (saved.contains("miles")) saved.getBoolean("miles", false) else null
         set(value) = saved.edit().apply { if (value == null) remove("miles") else putBoolean("miles", value) }.apply()
+
+    /** When the Drive page is dimmed. A new choice here ends one made by hand on the Drive page. */
+    var dimChoice: DimChoice
+        get() = DimChoice.entries.find { it.name == saved.getString("dim", null) } ?: DimChoice.AUTO
+        set(value) = saved.edit().putString("dim", value.name).remove("dim_flip_until").apply()
+
+    /** How bright the Drive page is at night, in percent. */
+    var nightPercent: Int
+        get() = saved.getInt("night_percent", 25).coerceIn(5, 100)
+        set(value) = saved.edit().putInt("night_percent", value.coerceIn(5, 100)).apply()
+
+    /** Night or day by hand, see [Flip]. Null: never, or a new choice was made since. */
+    var dimFlip: Flip?
+        get() = if (saved.contains("dim_flip_until")) Flip(saved.getBoolean("dim_flip_night", false), saved.getLong("dim_flip_until", 0)) else null
+        set(value) = saved.edit().apply { if (value == null) remove("dim_flip_until") else putBoolean("dim_flip_night", value.night).putLong("dim_flip_until", value.until) }.apply()
 
     var fordReads: Boolean
         get() = saved.getBoolean("ford_reads", true)

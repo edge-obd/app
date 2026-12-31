@@ -54,6 +54,9 @@ class RecordService : Service() {
 
     /** A Bluetooth adapter stays in the car, and asking for the voltage keeps it awake. A parked car must not feed that for hours. */
     private val letGo = Runnable { if (!settings.autoRecord && Adapters.overBluetooth(this)) stopReal() }
+
+    /** [patience] is over, also when the engine hangs in a call and tells nothing any more. */
+    private val overtime = Runnable { if (settings.autoRecord) rest() }
     private var idle = false // Engine thread only.
     @Volatile private var arrival: Arrival? = null // What the stop before this drive took.
     private var carOff = false // Engine thread only. The car was seen off after a drive.
@@ -131,10 +134,12 @@ class RecordService : Service() {
         if (!realRunning() || Runner.live.value.stopping) {
             this.woken = woken
             driven = false
-            waitingSince = null
+            waitingSince = SystemClock.elapsedRealtime()
             idle = false
             carOff = false
             holdAwake(true) // The phone was asleep a moment ago.
+            main.removeCallbacks(overtime)
+            if (settings.autoRecord) main.postDelayed(overtime, patience(Phase.NO_ADAPTER)) // The very first connect can hang.
         }
         Runner.start(
             demo = false, folder = TripStore.realFolder(this), opener = opener, settings = settings.engine(),
@@ -191,7 +196,14 @@ class RecordService : Service() {
             main.postDelayed(letGo, GIVE_UP_MS)
         }
         val auto = settings.autoRecord
-        val awake = stayAwake(state.phase, SystemClock.elapsedRealtime(), if (auto) patience(state.phase) else WAIT_AWAKE_MS)
+        val now = SystemClock.elapsedRealtime()
+        val limit = if (auto) patience(state.phase) else WAIT_AWAKE_MS
+        val awake = stayAwake(state.phase, now, limit)
+        main.removeCallbacks(overtime)
+        if (auto && awake && state.phase != Phase.RECORDING) {
+            val left = limit - (now - (waitingSince ?: now))
+            main.postDelayed(overtime, if (state.phase == Phase.CONNECTING) maxOf(left, STARTING_MS) else left) // A car that answers is not cut off.
+        }
         if (awake || !auto) holdAwake(awake) else main.post(::rest) // Awake until that is done.
         if (before != state.phase) {
             main.removeCallbacks(giveUp)
@@ -257,6 +269,7 @@ class RecordService : Service() {
 
     private fun finishUp() {
         if (realRunning()) return // Started again in the meantime.
+        main.removeCallbacks(overtime)
         holdAwake(false)
         if (destroyed) return
         UploadJob.schedule(this)
@@ -323,6 +336,7 @@ class RecordService : Service() {
         private const val WOKEN_MS = 5 * 60_000L
         private const val WOKEN_ALONE_MS = 60_000L
         private const val ALONE_MS = 2 * 60_000L
+        private const val STARTING_MS = 2 * 60_000L // Asking the car everything takes about half a minute and tells nothing meanwhile.
 
         /** On the screen always allowed. From [StartReceiver] too, on most phones. False when Android refuses. */
         fun start(context: Context): Boolean = try {

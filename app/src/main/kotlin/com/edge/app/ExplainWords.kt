@@ -265,7 +265,7 @@ private fun small(which: Int, guide: CarGuide): Explained {
             listOfNotNull(
                 beside(.58f, -.36f, "Large number: the voltage", "Now, with its decimals below."),
                 ring(.42f, "Ring: the last half hour", "Longer means a higher voltage."), now,
-                beside(.60f, .50f, "Small battery: its charge", "How full it is, from the car's own sensor.").takeIf { guide.ownReadings },
+                beside(.60f, .50f, "Small battery: its charge", "How full it is, from the car's own sensor. A gray pulse: still asking the car.").takeIf { guide.ownReadings },
             ),
             listOf(voltSpans(guide)), if (guide.ownReadings) toured("Battery") else general(Show.BATTERY),
         )
