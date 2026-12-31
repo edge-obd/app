@@ -15,7 +15,7 @@ You need [Python](https://www.python.org/downloads/) 3.11 or newer.
 - **Windows:** double-click `start.bat`
 - **Mac or Linux:** `sh start.sh`
 
-The first start fetches the Python parts it needs. Then your browser opens the page. Press **Add drives** and pick the CSV files from the phone, or look at the simulated car first.
+The first start fetches the Python parts it needs. Then your browser opens the page. Press **Add a drive** and pick the trip files from the phone, or look at the simulated car first.
 
 ## What it can do now
 
@@ -34,8 +34,19 @@ The first start fetches the Python parts it needs. Then your browser opens the p
 
 *Demo data.*
 
+**Engine**
+- A 3D engine that runs on the readings of one drive, with each reading at the part it belongs to. The turbo sits where it sits in the car: behind the engine.
+- Keeps apart what is read from the car and what is worked out from it: pressure and heat in a cylinder, how hot the metal gets, power at the pistons.
+- Marks each misfire on the timeline with its cylinder, and adds up all drives: which cylinder misfires, and what the car was doing.
+
+![Engine](../media/server-engine.png)
+
+*Demo data.*
+
 ## Limits
 
+- Pressure and heat inside the engine are calculated, for a healthy cylinder. The car has no sensor there.
+- The 3D drawing fetches its drawing library (three.js) from the internet. No reading is sent. Without internet the values still show.
 - Its warnings come from repair knowledge. They are hints where to look, not a diagnosis.
 - No failure dates and no learned model.
 - Rules and drawing are made for the Ford® Edge 2.0L. Other cars show the readings they share with it.

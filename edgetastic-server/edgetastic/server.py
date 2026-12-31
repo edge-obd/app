@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
+from .engine_view import cylinders
 from .longitudinal import build_longitudinal_analysis
 from .parsers import parse_forscan_or_logger_bytes
 from .paths import WEB
@@ -64,6 +65,11 @@ def replay(partition: Kind = "actual", trip_id: str | None = None) -> dict:
 @app.get("/api/telemetry/longitudinal")
 def longitudinal(partition: Kind = "actual", trip_id: str | None = None) -> dict:
     return build_longitudinal_analysis(trip_id=trip_id, partition=partition)
+
+
+@app.get("/api/cylinders")
+def by_cylinder(partition: Kind = "actual") -> dict:
+    return cylinders(partition)
 
 
 @app.get("/api/trends")

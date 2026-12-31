@@ -1,7 +1,8 @@
 import logo from './logo.svg';
 import { useEffect, useRef, useState } from 'react';
-import { Activity, Moon, Sun, TrendingUp } from 'lucide-react';
+import { Activity, Cog, Moon, Sun, TrendingUp } from 'lucide-react';
 import { uploadFile } from './api';
+import EngineView from './views/EngineView';
 import ReplayView from './views/ReplayView';
 import TrendsView from './views/TrendsView';
 
@@ -15,7 +16,7 @@ function firstTheme(): Theme {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(firstTheme);
-  const [page, setPage] = useState<'trends' | 'drive'>('trends');
+  const [page, setPage] = useState<'trends' | 'drive' | 'engine'>('trends');
   const [added, setAdded] = useState({ count: 0, tripId: '' });
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
@@ -71,15 +72,17 @@ export default function App() {
           <nav className="nav-tabs" aria-label="Pages">
             <button className={`nav-tab ${page === 'trends' ? 'active' : ''}`} onClick={() => setPage('trends')}><TrendingUp size={15} /> Drive after drive</button>
             <button className={`nav-tab ${page === 'drive' ? 'active' : ''}`} onClick={() => setPage('drive')}><Activity size={15} /> One drive</button>
+            <button className={`nav-tab ${page === 'engine' ? 'active' : ''}`} onClick={() => setPage('engine')}><Cog size={15} /> Engine</button>
           </nav>
         </div>
       </header>
       <main className="main-content">
-        <input ref={picker} type="file" accept=".csv,.zip" multiple hidden onChange={(e) => add(e.target.files)} />
+        <input ref={picker} type="file" accept=".csv,.zip,.gz" multiple hidden onChange={(e) => add(e.target.files)} />
         {note && <div className={`banner ${note.bad ? 'banner-red' : 'banner-green'}`} role="status" style={{ marginBottom: 12 }}>{note.text}</div>}
+        {page === 'engine' && <EngineView added={added} onAdd={() => picker.current?.click()} />}
         {page === 'trends'
-          ? <TrendsView added={added} onAdd={() => picker.current?.click()} onOpen={(tripId) => { setAdded((a) => ({ count: a.count + 1, tripId })); setPage('drive'); }} />
-          : <ReplayView added={added} onAdd={() => picker.current?.click()} />}
+          && <TrendsView added={added} onAdd={() => picker.current?.click()} onOpen={(tripId) => { setAdded((a) => ({ count: a.count + 1, tripId })); setPage('drive'); }} />}
+        {page === 'drive' && <ReplayView added={added} onAdd={() => picker.current?.click()} />}
       </main>
     </div>
   );

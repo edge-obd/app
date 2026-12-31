@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Engine</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;color:#15181b;color-scheme:light;font:14px/1.25 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+#stage{position:relative;height:100%;background:linear-gradient(#fff,#f3f5f6);overflow:hidden}
+#stage canvas{display:block;touch-action:pan-y}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#lines line{stroke:#15181b;stroke-width:1}
+#names{position:absolute;inset:0;pointer-events:none;font-size:13px}
+#names div{position:absolute;width:150px}
+#names b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+#names .out b::before{content:"≈ "}
+#names .out b{color:#1420c8}
+#front{position:absolute;right:14px;bottom:10px;text-align:center;font-size:13px;pointer-events:none}
+#wait{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#565e66;font-size:15px}
+@media(max-width:700px){#front{display:none}#names div{width:104px;background:#ffffffe0;text-align:center}}
+</style>
+</head>
+<body>
+<div id="stage"><div id="wait">Drawing the engine</div><svg id="lines" aria-hidden="true"><defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8Z"/></marker></defs><g></g></svg><div id="names"></div>
+<div id="front"><svg width="50" height="42" viewBox="0 0 58 48" aria-hidden="true"><g id="arrow"><path d="M29 45L13 27H22V4H36V27H45Z" fill="#dfe3e6" stroke="#565e66" stroke-width="1.6"/></g></svg><br>front of car</div></div>
+<!-- The drawing library, MIT licence. The browser refuses it if one byte is different. No reading goes there. -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" integrity="sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js" integrity="sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="sim.js"></script>
+<script>if (window.THREE && THREE.OrbitControls) document.write('<script src="engine.js"><\/script>');</script>
+<script src="stage.js"></script>
+</body>
+</html>

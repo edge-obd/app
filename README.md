@@ -150,13 +150,13 @@ Your data stays on your computer. [Start it](edgetastic-server/README.md)
 
 A black swan is the rare thing nobody was looking for. In a car it hides between the gauges: every reading looks normal by itself, only together they do not fit.
 
-We train on **T4 graphics cards**: they model anonymized drives and work out better ways to see faults. **The model and the data behind it are private for now.** Here is what we do with them:
+We train on **NVIDIA graphics cards**: they model anonymized drives and work out better ways to see faults. **The model and the data behind it are private for now.** Here is what we do with them:
 
-![Shared drives, simulated faults put in, a network on a T4 graphics card, and the one drive that does not fit](media/black-swan.png)
+![Shared drives, simulated faults put in, a network on an NVIDIA graphics card, and the one drive that does not fit](media/black-swan.png)
 
 1. **Shared drives come in.** Only from people who chose to share, and cleaned on their phone first.
 2. **We put faults in.** Real faults are rare, so we simulate them in healthy drives, from tiny to large, and always know the right answer.
-3. **The model trains on T4 cards.** It learns how boost, fuel, heat, speed and load move together, and what one reading should be when it knows all the others.
+3. **The model trains on NVIDIA cards.** It learns how boost, fuel, heat, speed and load move together, and what one reading should be when it knows all the others.
 4. **We test it on drives it has never seen.** What finds more faults with fewer false alarms stays.
 
 The result comes back to the phone in plain words: what was unusual, and where to look. That is the [EDGE-OBD analysis](docs/USER_GUIDE.md#edge-obd-analysis), in beta.

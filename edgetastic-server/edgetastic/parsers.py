@@ -1,4 +1,4 @@
-"""Read-only CSV & ZIP parsers for FORScan logs, Smartphone Sensor Logger, and manual records.
+"""Read-only parsers for drives of the Edgetastic app (CSV or .trip.gz), FORScan logs, Smartphone Sensor Logger, and manual records.
 
 Supports:
 - UTF-8, UTF-8-BOM, UTF-16LE encodings
@@ -17,6 +17,7 @@ import io
 import math
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,6 +35,9 @@ CHANNEL_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     ("iat_c", re.compile(r"^(?:iat\b|intake[ _]?air[ _]?temp)", re.I), "°C"),
     ("aat_c", re.compile(r"^(?:aat\b|ambient[ _]?(?:air[ _]?)?temp)", re.I), "°C"),
     ("load_pct", re.compile(r"^(?:load(?:_pct)?\b|calc(?:ulated)?[ _]?load)", re.I), "%"),
+    ("load_abs_pct", re.compile(r"^(?:load[ _]?abs|absolute[ _]?load)", re.I), "%"),
+    ("run_s", re.compile(r"^run[ _]?time\b", re.I), "s"),
+    ("charge_c", re.compile(r"^charge[ _]?(?:air[ _]?)?temp", re.I), "°C"),
     ("map_kpa", re.compile(r"^(?:map\b|manifold[ _]?(?:absolute[ _]?)?pressure)", re.I), "kPa"),
     ("baro_kpa", re.compile(r"^(?:baro\b|barometric[ _]?pressure)", re.I), "kPa"),
     ("boost_act_kpa", re.compile(r"^(?:boost[ _]?act|tcbp(?:[ _]?act)?\b|boost\b)", re.I), "kPa"),
@@ -43,7 +47,9 @@ CHANNEL_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     ("frp_act_kpa", re.compile(r"^(?:frp(?:_act)?\b|fuel[ _]?rail[ _]?p(?:ress(?:ure)?)?(?:[ _]?act(?:ual)?)?)", re.I), "kPa"),
     ("frp_cmd_kpa", re.compile(r"^(?:frp[ _]?(?:cmd|des)\b|commanded[ _]?fuel[ _]?rail|desired[ _]?fuel[ _]?rail)", re.I), "kPa"),
     ("evap_purge_pct", re.compile(r"^(?:evap[ _]?purge|evap_pct\b|evapcp\b|commanded[ _]?evaporative[ _]?purge)", re.I), "%"),
-    ("misfire_cnt", re.compile(r"^(?:misfire|mis_cnt|misfire[ _]?cnt|total[ _]?misfire)", re.I), "count"),
+    *((f"misfire_cyl{c}", re.compile(rf"^mis(?:ses|fires?)[ _]?cyl(?:inder)?[ _]?{c}\b", re.I), "count") for c in (1, 2, 3, 4)),
+    # MISFIRE_RPM and its like say how the engine ran when it last misfired. They are no counts.
+    ("misfire_cnt", re.compile(r"^(?:misses\b|misfires?(?![ _]?(?:rpm|load|tp|run|soak|drives|cyl))|mis_cnt|total[ _]?misfire)", re.I), "count"),
     ("tft_c", re.compile(r"^(?:tft\b|trans(?:mission)?[ _]?(?:fluid[ _]?)?temp)", re.I), "°C"),
     ("gear_cmd", re.compile(r"^(?:gear[ _]?cmd|commanded[ _]?gear)", re.I), "gear"),
     ("gear_act", re.compile(r"^(?:gear[ _]?act|actual[ _]?gear|gear\b)", re.I), "gear"),
@@ -76,6 +82,9 @@ CHANNEL_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     ("o2s12_v", re.compile(r"^o2s12\b", re.I), "V"),
     ("oil_temp_c", re.compile(r"^(?:eot\b|(?:engine[ _]?)?oil[ _]?temp)", re.I), "°C"),
 ]
+
+
+LARGEST_UNPACKED = 200 * 1024 * 1024
 
 
 @dataclass
@@ -160,6 +169,16 @@ def parse_forscan_or_logger_bytes(
     source_type = "forscan_csv"
     actual_bytes = raw_bytes
 
+    if filename.lower().endswith(".gz"):
+        try:
+            unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            actual_bytes = unpack.decompress(raw_bytes, LARGEST_UNPACKED)
+        except zlib.error as exc:
+            raise ValueError(f"Corrupted .gz file: {exc}") from exc
+        if unpack.unconsumed_tail:
+            raise ValueError("The file is larger than 200 MB when unpacked.")
+        if not unpack.eof:
+            raise ValueError("The .gz file ends too early.")
     if filename.lower().endswith(".zip"):
         try:
             with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
@@ -246,6 +265,13 @@ def parse_forscan_or_logger_bytes(
     if not col_map:
         raise ValueError("No recognized vehicle or speed columns found in CSV header.")
 
+    # The app repeats a value until it is read again. FRESHMASK has one bit for each reading: read anew in this row or not.
+    fresh_idx = next((i for i, h in enumerate(header) if h.upper().startswith("FRESHMASK")), -1)
+    others = [i for i in range(len(header)) if i not in (time_idx, fresh_idx)]
+    # Only where an old value would mislead: counters, and readings the app asks for rarely.
+    rare = [c for c in col_map if c.startswith("misfire_cyl") or c in ("load_abs_pct", "charge_c")]
+    marked = {c: others.index(col_map[c][0]) for c in rare} if fresh_idx >= 0 else {}
+
     records: list[dict[str, float]] = []
     skipped = 0
     long_gaps = 0
@@ -290,7 +316,7 @@ def parse_forscan_or_logger_bytes(
                     val *= units.MS_TO_MPH
                 if val < 0 or val > 155:
                     val = math.nan
-            elif canon in ("ect_c", "cht_c", "iat_c", "aat_c", "tft_c", "oil_temp_c", "cat_temp_c"):
+            elif canon in ("ect_c", "cht_c", "iat_c", "aat_c", "tft_c", "oil_temp_c", "cat_temp_c", "charge_c"):
                 if re.search(r"\[°?f\]|\(°?f\)|_f\b|°f", raw_name, re.I):
                     val = units.f_to_c(val)
             elif canon in ("map_kpa", "baro_kpa", "boost_act_kpa", "boost_des_kpa", "frp_act_kpa", "frp_cmd_kpa"):
@@ -308,12 +334,22 @@ def parse_forscan_or_logger_bytes(
                 elif re.search(r"\bbar\b", raw_name, re.I):
                     val = units.kpa_to_psi(val * units.BAR_TO_KPA)
             rec[canon] = val
+        if marked:
+            bits = int(row[fresh_idx]) if row[fresh_idx].strip().isdigit() else 0  # More bits than a float can hold.
+            for canon, bit in marked.items():
+                if not bits >> bit & 1:
+                    rec[canon] = math.nan
         records.append(rec)
 
     if len(records) < 3:
         raise ValueError("Fewer than 3 valid numeric rows after parsing.")
 
     df = pd.DataFrame(records)
+    if "misfire_cnt" in col_map and re.match(r"misses\b", _strip_module_prefix(col_map["misfire_cnt"][1]), re.I):
+        # The app writes the car's running count. Here each row holds what came on top since the reading before.
+        seen = df["misfire_cnt"].dropna()
+        more = seen.diff().fillna(0.0)
+        df["misfire_cnt"] = more.where((more > 0) & (more < 100), 0.0).reindex(df.index)
     duration_s = float(df["t_s"].iloc[-1] - df["t_s"].iloc[0])
 
     # Distance & road grade integration

@@ -13,6 +13,7 @@ def display_frames(payload: dict[str, Any], limit: int = 240) -> dict[str, Any]:
     gaps = np.flatnonzero(np.diff(times) > 5) + 1
     keep = {0, n - 1, *gaps, *(gaps - 1)}
     keep.update(event["idx"] for event in payload["events"])
+    keep.update(int(np.searchsorted(times, e["t_s"]).clip(0, n - 1)) for e in payload["misfires"] or [])
     for span in spans.values():
         keep.update((span["start_idx"], span["end_idx"]))
     # Keep extrema and both sides of dropouts. Evidence takes priority over the soft budget.
@@ -38,8 +39,8 @@ def display_frames(payload: dict[str, Any], limit: int = 240) -> dict[str, Any]:
 
     for key in ("times", "phases", "speed_mph", "rpm", "load_pct", "tcc_slip_rpm", "oil_temp_c", "throttle_pct"):
         payload[key] = sample(payload[key])
-    for key, values in payload["sensor_series"].items():
-        payload["sensor_series"][key] = sample(values)
+    for group in ("sensor_series", "engine"):
+        payload[group] = {key: sample(values) for key, values in payload[group].items()}
     for item in series:
         item["values"] = sample(item["values"])
     for event in payload["events"]:

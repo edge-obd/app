@@ -1401,3 +1401,27 @@ th {
 .finding-facts svg { flex: none; margin-top: 3px; color: var(--accent); }
 .finding-facts small { display: block; color: var(--text-soft); font-weight: 600; }
 .finding .badge { white-space: normal; }
+
+/* ===== Engine page ===== */
+.engine-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; }
+.engine-bar .select { max-width: 340px; }
+.engine-time { position: sticky; top: 106px; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; }
+.engine-slide { flex: 1 1 260px; }
+.engine-chips { flex-basis: 100%; max-height: 76px; overflow-y: auto; align-items: center; }
+.engine-card { padding: 0; overflow: hidden; }
+.engine-stage { display: block; width: 100%; height: min(70vh, 680px); min-height: 520px; border: 0; border-block: 1px solid var(--border); background: #fff; }
+.engine-says { padding: 10px 14px; min-height: 40px; }
+.engine-apart { display: flex; align-items: center; gap: 8px; }
+.engine-key { margin-left: auto; }
+.engine-calc { color: #1420c8; font-weight: 600; }
+[data-theme="dark"] .engine-calc { color: #9db4ff; }
+.engine-lists .card { margin-top: 0; }
+.engine-list { margin: 0; }
+.engine-list > div { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.engine-list dt { color: var(--text-soft); }
+.engine-list dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.engine-list dd .small { display: block; }
+.engine-pressure { display: block; width: 100%; max-width: 900px; height: auto; touch-action: pan-y; }
+.engine-table td:not(:first-child), .engine-table th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.engine-sum td { font-weight: 700; }
+@media (max-width: 900px) { .engine-time { position: static; } .engine-key { margin-left: 0; } }

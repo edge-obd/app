@@ -5,6 +5,7 @@ import os
 from typing import Any
 
 from .storage import list_trips, load_trip_df
+from .engine_view import misfires, series
 from .frames import measured_frame
 from .replay.channels import read_channels
 from .replay.conditions import evaluate
@@ -133,6 +134,8 @@ def build_telemetry_replay(trip_id: str | None = None, partition: str = "actual"
         "ags_measured": ch.ags_measured,
         "fan_measured": ch.fan_measured,
         "thermostat_open_s": stat_open_s,
+        "engine": series(df),
+        "misfires": (misfires(df) or {}).get("events"),
         "sensors": SILHOUETTE_SENSORS,
         "sensor_series": sensor_series,
         "non_sensorized_checks": non_sensorized_checks,
