@@ -18,9 +18,12 @@ Boost falls short, one cylinder misses, fuel pressure sags. The dash says nothin
 
 **[Download the app](https://github.com/edge-obd/app/releases/latest)** on the phone: the file ending in `.apk`. No account, no ads, no payment. The demo in Settings needs no car and has a tour of the gauges.
 
-<p align="center"><a href="https://youtu.be/_y8KisLb1Qo"><img src="media/film.webp" width="720" alt="Watch the film on YouTube: a 3D engine with a glowing gearbox and the gauges on a phone"></a></p>
+<table><tr>
+<td width="50%" align="center" valign="top"><a href="https://youtu.be/VV2fpDyJfJk"><img src="media/film-ai.webp" alt="Watch on YouTube: a see-through engine next to a list of the troubles the AI looks for"></a><br><b><a href="https://youtu.be/VV2fpDyJfJk">Meet Edgetastic</a></b><br><sub>Three minutes: what each gauge shows, what the AI learns from your drives, and other car apps next to it.</sub></td>
+<td width="50%" align="center" valign="top"><a href="https://youtu.be/_y8KisLb1Qo"><img src="media/film.webp" alt="Watch on YouTube: a 3D engine with a glowing gearbox and the gauges on a phone"></a><br><b><a href="https://youtu.be/_y8KisLb1Qo">Car not feeling right?</a></b><br><sub>One minute: why we made it.</sub></td>
+</tr></table>
 
-<p align="center"><b><a href="https://youtu.be/_y8KisLb1Qo">Watch the film</a></b> <sub>One minute, on YouTube, with sound. The car and the engine are 3D animation.</sub></p>
+<sub>Both on YouTube, with sound. The car and the engine are animation. The AI part is still learning: early signs, not a diagnosis.</sub>
 
 ## Problems it solves
 
