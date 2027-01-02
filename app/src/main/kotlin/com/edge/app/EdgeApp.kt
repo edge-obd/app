@@ -180,8 +180,9 @@ internal fun Pages(
     }
     val drive = pager.settledPage == Screen.DRIVE.ordinal
     // While all about a gauge lies over the page too: that is still the Drive page.
-    NightDim(drive, warns(shown.drive, Guides.of(shown.car)))
-    val byHand = dimsByHand()
+    val dash = live.state.dash.takeIf { !live.demo }
+    NightDim(drive, warns(shown.drive, Guides.of(shown.car)), dash)
+    val byHand = dimsByHand(dash)
     val tour = { touring = true }
     // Only where a finger does it: on the Drive page.
     val swipe: ((Int) -> Unit)? = if (live.scenes > 1 && pager.targetPage == 0) Runner::slide else null

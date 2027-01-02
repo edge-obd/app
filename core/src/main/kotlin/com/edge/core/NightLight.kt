@@ -31,11 +31,14 @@ object NightLight {
     /** At least this bright while a gauge warns. */
     const val WARNING = .5f
 
+    /** The brightest the car's own dash gets with its lamps on. MEASURED on the owner's Edge on 2026-12-31: 1 to 12 by the wheel, 17 with the lamps off. */
+    const val CAR_NIGHT = 12
+
     private const val HOUR_MS = 3_600_000.0
     private const val DAY_MS = 24 * 3_600_000L
     private val SOUTH = listOf("Australia/", "Pacific/Auckland", "America/Argentina/", "America/Sao_Paulo", "America/Santiago")
 
-    /** From 0, day, to 1, night. [car] is for the car's own word on it. Null: it says nothing, and today that is always so. */
+    /** From 0, day, to 1, night. [car] is the car's own word on it. Null: it says nothing. */
     fun night(now: Long, zone: ZoneId, choice: DimChoice, flip: Flip? = null, car: Boolean? = null): Double = when {
         flip != null && flip.until - now in 1..DAY_MS -> part(flip.night) // Longer than a day: the phone's clock was wrong then.
         choice != DimChoice.AUTO -> part(choice == DimChoice.NIGHT)
@@ -54,6 +57,13 @@ object NightLight {
         val light = own + (dark - own) * night.toFloat()
         return if (warns) maxOf(light, WARNING) else light
     }
+
+    /** The car's own word on day or night, from the level of its dash. */
+    fun word(dash: Int?): Boolean? = dash?.let { it <= CAR_NIGHT }
+
+    /** How bright a night is. [most] is the owner's choice. That is for the brightest the car's wheel can do, and a dash turned lower takes the gauges down with it. */
+    fun turned(most: Float, dash: Int?): Float =
+        if (dash == null || dash > CAR_NIGHT || most <= LEAST) most else LEAST + (most - LEAST) * (dash.coerceAtLeast(1) - 1) / (CAR_NIGHT - 1)
 
     /** Sunrise and sunset of a day in ms, estimated. */
     fun sun(day: LocalDate, zone: ZoneId): Pair<Long, Long> {

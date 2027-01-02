@@ -75,6 +75,14 @@ private const val BATTERY_LATER_S = 300.0
 private const val BATTERY_PAUSE_S = 3.0 // Between the two ways of asking, so that the dials never wait for both.
 private const val CHARGE_KEPT_MS = 7 * 86_400_000L // An older charge says nothing about today.
 private const val ENGINE_OFF = "engine off"
+
+/** The dash light: the recording waits for it each time, so seldom, but soon again while somebody turns the wheel. Never while the engine works hard. */
+private const val DASH_AFTER_S = 8.0
+private const val DASH_EVERY_S = 30.0
+private const val DASH_AGAIN_S = 5.0
+private const val DASH_LISTEN_S = 1.2 // The car tells it twice a second.
+private const val DASH_MISSES = 3 // In a row. Then this trip goes on without.
+private const val RUNNING_RPM = 400.0 // While it cranks the adapter may restart.
 private const val JUST_PARKED_S = 600.0 // An answer of a car that parked this short a time ago is no new trip while its engine is off.
 
 /** What the car says without a list: the engine light, and how many codes are stored. */
@@ -366,6 +374,10 @@ internal class Engine(
     private var batteryOther = false // The other way is still to be tried.
     private var batteryDue = 0.0
     private var batteryRead: Map<String, Any?>? = null
+    private var dashDue = 0.0
+    private var dashMisses = 0
+    private var dashHeard = 0
+    private var dashLongest = 0.0
     private var leftRead = false
 
     private var chargeOf: CarProfile? = null // The car that [chargeTold] is about.
@@ -417,6 +429,20 @@ internal class Engine(
         val battery = adapter.readBattery() ?: return
         keep("battery", LinkedHashMap(batteryRead ?: linkedMapOf("days" to battery.days)).apply { put("lastT", rounded(pace.now() - began, 2)); put("last", battery.chargePercent) })
         battery.chargePercent?.let(::charged)
+    }
+
+    /** Listens to how bright the car's own dash is. What it costs goes into the trip's .json. */
+    private fun dashNow(adapter: Adapter) {
+        val began = pace.now()
+        val level = adapter.hearDash(DASH_LISTEN_S)
+        val now = pace.now()
+        dashLongest = maxOf(dashLongest, now - began)
+        if (level == null) dashMisses++ else { dashMisses = 0; dashHeard++ }
+        val news = level != null && level != live.dash
+        dashDue = if (dashMisses >= DASH_MISSES) Double.MAX_VALUE else now + if (news) DASH_AGAIN_S else DASH_EVERY_S
+        val shown = level ?: live.dash.takeIf { dashMisses < DASH_MISSES }
+        synchronized(lock) { trip?.put("dash", linkedMapOf("level" to shown, "heard" to dashHeard, "missed" to dashMisses, "longest" to rounded(dashLongest, 2))) }
+        if (shown != live.dash) show(live.copy(dash = shown))
     }
 
     private fun keep(codes: TroubleCodes) {
@@ -612,6 +638,10 @@ internal class Engine(
             batteryDue = start + BATTERY_AFTER_S
             batteryRead = null
             leftRead = !(settings.fordReads && car.hasBattery)
+            dashDue = if (car.hasDimmer) start + DASH_AFTER_S else Double.MAX_VALUE
+            dashMisses = 0
+            dashHeard = 0
+            dashLongest = 0.0
             lampDue = if (settings.codesOnNews) start + LAMP_AFTER_S else Double.MAX_VALUE
             codesTries = 3
             codesDue = start
@@ -810,6 +840,7 @@ internal class Engine(
             var missed = values.isEmpty()
             var requests = 1
             var calm = false
+            var aside = 0.0 // Not the work of a row, so no row is to rest longer for it.
             if (values.isNotEmpty()) {
                 var fresh = BigInteger.ZERO
                 for (id in values.keys) bit[id]?.let { fresh = fresh.setBit(it) }
@@ -890,6 +921,11 @@ internal class Engine(
                 else if (ran && !leftRead && !missed && adapter.ready && offSince.let { it != null && now - it >= LEFT_AFTER_S }) batteryLeft(adapter)
                 else if (now >= lampDue && !missed && adapter.ready) lampNow(adapter)
                 else if (codesNews && codesTries > 0 && now >= codesDue && !missed && adapter.ready && stoodSince != null && now - stoodSince >= STOOD_S) codesAlone(adapter)
+                else if (now >= dashDue && !missed && adapter.ready && !working && stir.now < HURRY && (values["010C"] ?: 0.0) > RUNNING_RPM && settings.dash()) {
+                    val from = pace.now()
+                    dashNow(adapter)
+                    aside = pace.now() - from
+                }
                 if (offSince != null && now - offSince > settings.engineOffMinutes * 60) {
                     if (ran) parkedAt = now
                     return ENGINE_OFF
@@ -913,7 +949,7 @@ internal class Engine(
                 syncedAt = now
                 storage.sync(stream.fd)
             }
-            val spent = pace.now() - before
+            val spent = pace.now() - before - aside
             took = spent
             val row = if (values.isEmpty()) GAP_ROW_S else if (settings.light) maxOf(if (calm) CALM_ROW_S else LIGHT_ROW_S, requests / LIGHT_MOST, spent * (1 + if (calm) CALM_REST else LIGHT_REST)) else MIN_ROW_S
             pace.pause(row - spent)
@@ -946,6 +982,7 @@ internal class Engine(
                 phase = Phase.WAITING,
                 message = if (kept) "Trip saved: $ended." else "Too short to keep: $ended.",
                 latest = emptyMap(),
+                dash = null,
                 rows = rows,
                 seconds = seconds,
                 tripId = null,

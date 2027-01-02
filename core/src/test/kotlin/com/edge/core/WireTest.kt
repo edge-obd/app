@@ -62,6 +62,8 @@ class WireTest {
         6 -> bytes.size == 2 && bytes[1] in monitors
         // Alone it is what is left of the setup command ATST22: a read without a subject, which a car refuses.
         0x22 -> bytes.size == 1 || bytes == THREE || bytes.size == 3 && (bytes[1] shl 8 or bytes[2]) in mode22
+        // What is left of ATCRA3B3: a write of nothing, which a car refuses.
+        0x3B -> bytes.size == 1
         // "2205AC" without its first character, when the adapter restarts in the middle of a command. No service in ISO 14229,
         // so it is refused. In the older ISO 14230 it ends a diagnostic session, and there is none. It changes nothing.
         0x20 -> mode22.any { code -> "22%04X".format(code).drop(1).let { left -> bytes in listOf(left, left + "1").map { it.dropLast(it.length % 2).chunked(2).map { two -> two.toInt(16) } } } }
@@ -393,6 +395,8 @@ class WireTest {
         val noDistance = ArrayList<Int>()
         val noExtras = ArrayList<String>()
         var results = 0
+        var listened = 0
+        var unheard = 0
         val failed = ArrayList<String>()
         // Another profile than the one chosen, with the same requests, so that all other checks stay the same.
         val number = if (readType) madeUpNumber(Cars.ECO20) else null
@@ -412,6 +416,7 @@ class WireTest {
             car.second = random.nextInt(3) == 0
             car.number = number
             car.mixed = mixed
+            if (seed % 4 != 1) car.dash = { now -> 1 + (now / 40).toInt() % 18 }
             if (seed % 7 != 0) car.battery = seed * 31 % 4000 to seed % 101
             car.clearedKm = if (seed % 4 == 0) null else seed * 7919 % 65000
             car.volts = { 13.9 + random.nextInt(3) * .1 }
@@ -433,7 +438,7 @@ class WireTest {
                 pace.after(at + .5 + random.nextDouble() * 5) { car.awake = true; car.volts = { 13.9 } }
             }
             try {
-                val b = Bench(File(temp.root, "$seed").also { if (recall) learnBefore(it, seed, source, style, radio, car) }, car.opener, pace, EngineSettings(minFreeBytes = 0, car = profile, readType = readType, light = light, recall = recall))
+                val b = Bench(File(temp.root, "$seed").also { if (recall) learnBefore(it, seed, source, style, radio, car) }, car.opener, pace, EngineSettings(minFreeBytes = 0, car = profile, readType = readType, light = light, recall = recall, dash = { seed % 2 == 0 }))
                 repeat(3) { pace.after(random.nextDouble() * calm) { b.engine.readCodes() } }
                 pace.after(calm + 50) { b.engine.readCodes() }
                 b.run(calm + 75)
@@ -455,6 +460,8 @@ class WireTest {
                 if (last.busy || last.codes?.stored == null || (last.codes?.pending == null && !(car.saysNothingWithoutCodes && car.codes[7]!!.isEmpty())) || last.problem.isNotEmpty()) noCodes.add(seed)
                 rows += r.rows; checked += r.checked; trips += r.files
                 requests += car.requests
+                listened += car.listened.size
+                unheard += car.unheard
                 // Only a power dip in the last few milliseconds can hide from the app.
                 repeated += car.repeatedSoon
                 unset += car.heard.count { !it.setUp }
@@ -469,6 +476,8 @@ class WireTest {
         }
         println("SIMULATED ${profile.name} on $style${if (radio) " over Bluetooth" else ""}: $seeds random drives, $trips trips, $requests requests, $rows rows, $checked values checked. Trouble: $total")
         if (profile === Cars.EDGE) println("Battery read right in $batteries trips, the faster way used in $faster, three at once in $threes")
+        if (profile.hasDimmer) println("Listened $listened times for the dash light")
+        assertEquals("asked while the adapter hides the answers", 0, unheard)
         if (readType) println("What the car is was read in ${told.get()} drives")
         if (readType) assertTrue("hardly ever told what it is: ${told.get()} of $seeds", told.get() > seeds * .6)
         if (recall) println("Trips that started with what an earlier one learned: ${recalls.get()} of $trips")

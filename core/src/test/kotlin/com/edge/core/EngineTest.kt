@@ -179,8 +179,8 @@ class EngineTest {
         val b = bench(car)
         pace.after(10.0) { car.awake = false }
         pace.after(13.0) { assertTrue("a short gap keeps the last values", b.recording && "010C" in b.live.latest) }
-        pace.after(19.0) { assertTrue("silence does not", b.recording && b.live.latest.isEmpty()) }
-        pace.after(19.2) { car.awake = true }
+        pace.after(18.8) { assertTrue("silence does not", b.recording && b.live.latest.isEmpty()) }
+        pace.after(18.9) { car.awake = true }
         b.run(32.0)
         val rows = b.rows()
         val blank = rows.filter { it["RPM"] == "" }

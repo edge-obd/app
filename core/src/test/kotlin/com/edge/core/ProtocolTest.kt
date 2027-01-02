@@ -34,7 +34,7 @@ class ProtocolTest {
     }
 
     @Test fun `the list holds only adapter setup, Mode 01, the fixed Mode 22 reads and reading trouble codes`() {
-        val adapterOnly = setOf("ATI", "ATRV", "ATAT1", "STI", "ATSH726", "STCAFCP726,72E", "STCCFCP", "STCAFCP7E0,7E8") + SETUP
+        val adapterOnly = setOf("ATI", "ATRV", "ATAT1", "STI", "ATSH726", "STCAFCP726,72E", "STCCFCP", "STCAFCP7E0,7E8", "ATCAF0", "ATCSM1", "ATCRA3B3", "ATD") + SETUP
         val long = FORD.keys.map { "STPX D:$it,R:1" } + listOf("224027", "224028", "STPX D:224027,R:1", "STPX D:224028,R:1") + PACKS
         for (cmd in ALLOWED) {
             assertTrue(cmd, cmd in adapterOnly || cmd in long || cmd in FORD || (cmd.length == 7 && cmd.endsWith("1") && cmd.dropLast(1) in FORD) || cmd in setOf("03", "07", "0A", "0902") || Regex("02[0-9A-F]{2}00|06[0-9A-F]{2}").matches(cmd) || Regex("01([0-9A-F]{2}){1,6}[1-4]?").matches(cmd))

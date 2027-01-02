@@ -3,8 +3,6 @@ package com.edge.app
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.content.pm.ResolveInfo
 import android.provider.Settings
 import android.view.Window
 import android.view.WindowManager
@@ -40,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.edge.core.DimChoice
 import com.edge.core.NightLight
 import java.time.ZoneId
@@ -60,7 +59,7 @@ internal fun warns(d: DriveView, guide: CarGuide): Boolean {
 
 /** Dims the window at night while the Drive page is in view, [on], and gives the brightness back at any other time. */
 @Composable
-internal fun NightDim(on: Boolean, warns: Boolean) {
+internal fun NightDim(on: Boolean, warns: Boolean, dash: Int? = null) {
     val context = LocalContext.current
     val window = remember(context) { context.windowOf() } ?: return
     val settings = remember(context) { AppSettings(context) }
@@ -73,19 +72,27 @@ internal fun NightDim(on: Boolean, warns: Boolean) {
             value = System.currentTimeMillis()
         }
     }
+    // Only for gauges that are seen, and only when nothing was chosen by hand.
+    val asked = on && choice == DimChoice.AUTO
+    LifecycleStartEffect(asked) {
+        Runner.dashWanted = asked
+        onStopOrDispose { Runner.dashWanted = false }
+    }
+    val told = dash.takeIf { choice == DimChoice.AUTO }
     val own = remember(now, on) { phoneLight(context) }
-    val goal = if (on) NightLight.brightness(NightLight.night(now, ZoneId.systemDefault(), choice, flip), percent / 100f, own, warns) else null
+    val goal = if (on) NightLight.brightness(NightLight.night(now, ZoneId.systemDefault(), choice, flip, NightLight.word(told)), NightLight.turned(percent / 100f, told), own, warns) else null
     LaunchedEffect(window, goal) { window.fade(goal, own) }
     DisposableEffect(window) { onDispose { window.light(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) } }
 }
 
 /** Two fingers that tap the Drive page together change between day and night by hand. */
 @Composable
-internal fun dimsByHand(): Modifier {
+internal fun dimsByHand(dash: Int? = null): Modifier {
     val context = LocalContext.current
+    val told by rememberUpdatedState(dash)
     return Modifier.twoFingerTap {
         val settings = AppSettings(context)
-        val flip = NightLight.flip(System.currentTimeMillis(), ZoneId.systemDefault(), settings.dimChoice, settings.dimFlip)
+        val flip = NightLight.flip(System.currentTimeMillis(), ZoneId.systemDefault(), settings.dimChoice, settings.dimFlip, NightLight.word(told))
         settings.dimFlip = flip
         Toast.makeText(context, if (flip.night) "Dimmed" else "Bright", Toast.LENGTH_SHORT).show()
     }
@@ -123,7 +130,7 @@ internal fun DimCard(settings: AppSettings) = Card {
     val context = LocalContext.current
     val choice = settings.follow { dimChoice }
     var percent by remember { mutableIntStateOf(settings.nightPercent) }
-    Heading(Signs.MOON, "Dim at night", "Drive page only. Auto follows the sunset, estimated. By hand: tap the gauges with two fingers.", off = choice == DimChoice.DAY)
+    Heading(Signs.MOON, "Dim at night", "Drive page only. Auto follows the dimmer of a Ford Edge. In other cars it follows the sunset, estimated. By hand: tap the gauges with two fingers.", off = choice == DimChoice.DAY)
     Row {
         for ((one, name) in listOf(DimChoice.AUTO to "Auto", DimChoice.DAY to "Day", DimChoice.NIGHT to "Night")) Chip(name, choice == one) { settings.dimChoice = one }
     }
@@ -136,15 +143,7 @@ internal fun DimCard(settings: AppSettings) = Card {
         )
         Text("$percent %", Modifier.width(48.dp), color = Ink.text, fontSize = 15.sp)
     }
-    for (page in remember { ownPages(context) }) Quiet(page.loadLabel(context.packageManager).toString()) {
-        context.startActivity(Intent().setClassName(page.activityInfo.packageName, page.activityInfo.name))
-    }
 }
-
-/** Pages that only a test build has. Its manifest names them with [OWN_PAGE]. The app itself knows none, so the public one shows and holds nothing of them. */
-internal fun ownPages(context: Context): List<ResolveInfo> = context.packageManager.queryIntentActivities(Intent(OWN_PAGE).setPackage(context.packageName), 0)
-
-private const val OWN_PAGE = "com.edge.app.OWN_PAGE"
 
 private tailrec fun Context.windowOf(): Window? = when (this) {
     is Activity -> this.window

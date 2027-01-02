@@ -109,6 +109,8 @@ data class LiveState(
     val charge: Int? = null,
     /** What it said on an earlier trip, until [charge] is there. Null when that is too long ago, or was another car. */
     val chargeBefore: ChargeBefore? = null,
+    /** How bright the car's own dash is: 1 to [NightLight.CAR_NIGHT] with the lamps on, above that by day. Null when it did not tell, or nobody listened. */
+    val dash: Int? = null,
     /** The profile in use, from [Phase.CONNECTING] on. With [EngineSettings.readType] it can change until the trip begins. */
     val car: CarProfile? = null,
     /** What the car said it is, such as "2019 Ford Escape 1.5L EcoBoost". Null when it did not tell, or was not asked. */
@@ -135,6 +137,8 @@ data class EngineSettings(
     /** Start with what the last trips learned about this car and adapter, instead of asking everything anew. */
     val recall: Boolean = false,
     val codesOnNews: Boolean = false,
+    /** Whether the brightness of the car's dash is of use right now. Only then the adapter listens for it, about a second each time. */
+    val dash: () -> Boolean = { false },
 )
 
 /**

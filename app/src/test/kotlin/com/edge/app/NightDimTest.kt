@@ -1,6 +1,5 @@
 package com.edge.app
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
@@ -24,7 +23,6 @@ import com.edge.core.DimChoice
 import com.edge.core.LiveState
 import com.edge.core.NightLight
 import com.edge.core.Phase
-import java.io.File
 import java.time.Duration
 import kotlin.math.abs
 import org.junit.After
@@ -181,18 +179,46 @@ class NightDimTest {
         assertEquals(true, settings.dimFlip?.night)
     }
 
-    /** Only the manifest of a test build names such pages. A copy without one shows none. */
-    @Test fun `Settings finds the pages of a test build, and they open`() {
-        val manifest = File("src/debug/AndroidManifest.xml")
-        val named = if (manifest.exists()) Regex("android:name=\"com\\.edge\\.app\\.OWN_PAGE\"").findAll(manifest.readText()).count() else 0
-        val pages = ownPages(app)
-        assertEquals(named, pages.size)
-        for (page in pages) {
-            assertTrue(page.loadLabel(app.packageManager).isNotEmpty())
-            val opened = Robolectric.buildActivity(Class.forName(page.activityInfo.name).asSubclass(Activity::class.java)).setup()
-            assertFalse(page.activityInfo.name, opened.get().isFinishing)
-            opened.pause().stop().destroy()
-        }
+    private fun dash(level: Int?) { live.value = live.value.copy(state = live.value.state.copy(dash = level)) }
+
+    @Test fun `it follows the dimmer of the car, and says when it wants to know`() {
+        open(DimChoice.AUTO)
+        rest(200)
+        assertTrue(Runner.dashWanted)
+        dash(12)
+        waitFor("the wheel all the way up", .25f)
+        dash(1)
+        waitFor("all the way down", NightLight.LEAST)
+        dash(17)
+        waitFor("lamps off", NONE)
+        dash(12)
+        waitFor("lamps on again", .25f)
+        twoFingers(Offset(view.width / 2f, view.height * .4f))
+        assertEquals("the other way round from how it was", false, settings.dimFlip?.night)
+        waitFor("by hand comes first", NONE)
+        settings.dimChoice = DimChoice.DAY
+        rest(200)
+        assertFalse("a choice in Settings needs no word of the car", Runner.dashWanted)
+        settings.dimChoice = DimChoice.AUTO
+        waitFor("followed again", .25f)
+        tap(find("Trips")!!)
+        assertFalse("not in view", Runner.dashWanted)
+        tap(find("Drive")!!)
+        assertTrue(Runner.dashWanted)
+        screen!!.pause().stop()
+        assertFalse("another app, or the screen is off", Runner.dashWanted)
+        screen!!.start().resume()
+        rest(200)
+        assertTrue(Runner.dashWanted)
+    }
+
+    @Test fun `the demo does not take the word of a car`() {
+        live.value = live.value.copy(demo = true)
+        open(DimChoice.NIGHT)
+        waitFor("night", .25f)
+        dash(17)
+        rest(1500)
+        assertEquals(.25f, light, .002f)
     }
 
     private companion object { const val NONE = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }

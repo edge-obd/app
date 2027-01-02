@@ -88,6 +88,9 @@ object Runner {
     private val _live = MutableStateFlow(Live())
     val live: StateFlow<Live> = _live.asStateFlow()
 
+    /** The gauges are in view and follow the car's dash. */
+    @Volatile var dashWanted = false
+
     /** The owner pressed Stop. Do not start again by ourselves until the adapter is plugged in again. */
     @Volatile var stoppedByOwner = false
 
@@ -104,7 +107,7 @@ object Runner {
             old.engine.stop()
         }
         val run = Run(demo, settings.car, onState, onEnd)
-        run.engine = engines.create(folder, opener, if (demo) settings.copy(readType = false, light = true) else settings) { publish(run, it) } // A demo is the car it was started with.
+        run.engine = engines.create(folder, opener, if (demo) settings.copy(readType = false, light = true) else settings.copy(dash = { dashWanted })) { publish(run, it) } // A demo is the car it was started with.
         current = run
         _live.value = Live(running = true, demo = demo, receivedAt = SystemClock.elapsedRealtime(), car = settings.car, history = run.history)
         Thread({ work(run, folder) }, "edge-engine").start()

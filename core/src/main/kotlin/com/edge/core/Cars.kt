@@ -42,6 +42,8 @@ class CarProfile internal constructor(
     internal val ownPages: Map<String, Int> = emptyMap(),
     /** Battery age and charge can be read from the body computer. */
     internal val hasBattery: Boolean = false,
+    /** The car tells its own dash by itself how bright to be, and the adapter can listen to that. */
+    val hasDimmer: Boolean = false,
     /** What the owner must know before plugging in. */
     val warning: String? = null,
     val cylinders: Int = 4,
@@ -94,6 +96,7 @@ class CarProfile internal constructor(
             addAll(ENGINE_PAIR)
             addAll(BATTERY_REQUESTS)
         }
+        if (hasDimmer) addAll(EAR + DEFAULTS) // [LISTEN] is no request and never gets in here.
         for (way in ways) for ((_, keys) in way.groups) {
             for (chosen in 1 until (1 shl keys.size)) {
                 val some = inOrder(keys.filterIndexed { i, _ -> ((chosen shr i) and 1) == 1 })
@@ -216,6 +219,7 @@ object Cars {
         tests = TESTS,
         cylinderMisfires = misfiresFor(4),
         hasBattery = true,
+        hasDimmer = true,
         tested = tested,
         ecoBoost = true,
     )
@@ -456,6 +460,19 @@ internal const val BATTERY_DAYS = "224027"
 internal const val BATTERY_CHARGE = "224028"
 internal val BATTERY = linkedMapOf(BATTERY_DAYS to 2, BATTERY_CHARGE to 1)
 internal val BATTERY_REQUESTS: Set<String> = BATTERY.keys + BATTERY.keys.map(::directly)
+
+/**
+ * For the dash light, which the body computer sends twice a second to whoever listens (3B3). MEASURED on this car on 2026-12-31: byte 3 is the level.
+ * Frames as they are, silent, so that the adapter does not even confirm what it hears, and only that one message.
+ * All are for the adapter itself. What is left of the last one after lost characters asks a computer to write nothing, which each of them refuses.
+ */
+internal val EAR = listOf("ATCAF0", "ATCSM1", "ATCRA3B3")
+
+/** Passes on what it hears, until it is sent any character. Only [Adapter.hearDash] uses it, right after [EAR]. */
+internal const val LISTEN = "ATMA"
+
+/** The adapter's own settings. Undoes [EAR], or the adapter would go on hiding every answer of the engine computer. The whole setup follows. */
+internal const val DEFAULTS = "ATD"
 
 /** Undoes ATAT0 while codes are read. */
 internal const val OWN_PACE = "ATAT1"

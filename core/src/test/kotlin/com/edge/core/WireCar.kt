@@ -80,6 +80,18 @@ internal class WireCar(
     var battery: Pair<Int, Int>? = null
     private val atBody get() = header == "726"
 
+    /** The level of the dash light, which the body computer sends by itself twice a second. Null: this car does not. */
+    var dash: ((Double) -> Int)? = null
+
+    /** The adapter passes on only the dash light, until ATD or a power dip. */
+    var deaf = false
+
+    /** Requests to the car whose answer the adapter would have hidden. */
+    var unheard = 0
+
+    /** When the adapter began to listen. */
+    val listened = ArrayList<Double>()
+
     /** Requests that never get a readable answer. */
     var garbled: Set<String> = emptySet()
 
@@ -151,13 +163,19 @@ internal class WireCar(
         return time
     }
 
+    /** What was not said yet is never said, and holds up nothing that comes after it. */
+    private fun drop(at: Double) {
+        out.removeAll { it.at > at }
+        lump = out.lastOrNull()?.lands ?: 0.0
+    }
+
     /** Power dip, as when the engine is cranked. */
     fun reset(boot: Double, at: Double = pace.now()) {
         opened = false
-        out.removeAll { it.at > at }
+        drop(at)
         resetAt = at
         deafUntil = at + boot
-        echo = true; headers = false; protocol = false; adaptive = true; quickOnes = 0; header = "7DF"; picked = ""; last = ""; pair = false
+        echo = true; headers = false; protocol = false; adaptive = true; quickOnes = 0; header = "7DF"; picked = ""; last = ""; pair = false; deaf = false
         line = StringBuilder()
         busyUntil = put("\r\r${NAME}\r\r>", at + boot)
     }
@@ -177,7 +195,7 @@ internal class WireCar(
         }
         if (at < busyUntil) {
             if (c == ' ' && !spaceInterrupts) return
-            out.removeAll { it.at > at }
+            drop(at)
             line = StringBuilder()
             deafUntil = at + random.nextInt(6) * CHAR_S + CHAR_S / 2 // This character and up to five more are lost.
             busyUntil = put("STOPPED$lineEnd$lineEnd>", at)
@@ -200,7 +218,19 @@ internal class WireCar(
                     told.getOrPut(command) { ArrayList() }.add(Told(at, command, it.dropLast(1).toDouble()))
                 }
                 "ATE0" -> { echo = false; "OK" }
-                "ATM0", "ATCAF1", "ATST22" -> "OK"
+                "ATM0", "ATCAF1", "ATST22", "ATCAF0", "ATCSM1" -> "OK"
+                "ATCRA3B3" -> { deaf = true; "OK" }
+                "ATD" -> { deaf = false; echo = true; headers = false; protocol = false; picked = ""; adaptive = true; quickOnes = 0; header = "7DF"; "OK" }
+                "ATMA" -> {
+                    listened.add(at)
+                    var time = at + random.nextDouble() * .5
+                    while (time < at + 5) { // A whole message only when it is the one asked for, with its number before it.
+                        dash?.let { level -> if (deaf && headers && picked == "ATTP6") put("3B3 44 88 54 %02X 10 00 00 02$lineEnd".format(level(time)).let { if (spaces) it else it.replace(" ", "") }, time) }
+                        time += .5
+                    }
+                    busyUntil = put("BUFFER FULL$lineEnd$lineEnd>", at + 5)
+                    return
+                }
                 "ATAT0" -> { adaptive = false; "OK" }
                 "ATAT1" -> { adaptive = true; quickOnes = 0; "OK" }
                 "ATTP1", "ATTP2", "ATTP3", "ATTP4", "ATTP5", "ATTP6", "ATTP7" -> {
@@ -234,10 +264,11 @@ internal class WireCar(
 
     private fun ask(bytes: List<Int>, count: Int, at: Double, repeated: Boolean) {
         requests++
+        if (deaf) unheard++
         if (kLine && opened && at - answeredAt < .0549) { if (repeated) repeatedSoon++ else tooSoon++ }
         // With the wrong connection nothing gets to the car.
         val reached = protocol || can && picked.isEmpty()
-        if (reached) heard.add(Heard(at, header, bytes, !echo && headers && protocol && (header == style.address || can && atBody)))
+        if (reached) heard.add(Heard(at, header, bytes, !echo && headers && protocol && !deaf && (header == style.address || can && atBody)))
         val frames = if (!awake || !reached) emptyList() else if (atBody) bodyFrames(bytes) else framesOf(bytes, at)
         var texts = frames.map { frame -> text(frame) }
         if (second && !can && frames.isNotEmpty() && bytes in listOf(listOf(1, 0), listOf(1, 0x0D), listOf(3))) {

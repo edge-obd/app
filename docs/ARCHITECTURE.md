@@ -34,6 +34,7 @@ A `CarProfile` in `Cars.kt` holds everything the core knows about one car: how t
 | `0902` | the identification number, the only Mode 09 request |
 | Mode 22 | a fixed set of Ford® readings, on the Edge 2.0L of 2015 to 2018 |
 | to the adapter only | setup, `ATI`, its voltage |
+| nothing asked, only listened to | `3B3`, the brightness of the dash, on the Edge 2.0L of 2015 to 2018. `hearDash` in `Protocol.kt` |
 
 On no list: clearing (04), control (08), reset, writing, routines, programming.
 

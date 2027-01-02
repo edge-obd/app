@@ -74,6 +74,13 @@ internal fun numberOf(data: IntArray): String? {
 
 // ---- the adapter -----------------------------------------------------------------------------
 
+/** The level in one whole message 3B3, or null: 1 to 12 with the lamps on, as the owner turned the wheel, and up to 18 by day. */
+internal fun dashLevel(line: String): Int? {
+    val hex = line.replace(" ", "").trim()
+    if (hex.length != 19 || !hex.startsWith("3B3") || !hex.all { it in "0123456789ABCDEF" }) return null
+    return hex.substring(9, 11).toInt(16).takeIf { it in 1..18 }
+}
+
 internal open class AdapterError(message: String) : Exception(message)
 
 /** The adapter said something nobody asked for, such as its start-up banner. It may have lost its setup. */
@@ -114,6 +121,8 @@ private const val NUMBER_S = 5.0
 
 /** No name of an adapter or chip is longer. Should an answer of the car ever run into it, nothing of worth is kept. */
 private const val NAME_CHARS = 24
+private const val LISTEN_STEP_MS = 100
+private const val LISTEN_END_MS = 300 // How long the adapter may take to end the listening. Should that fail, ATI ends it.
 internal const val LISTEN_MS = 6 // Before every request. A little more than the USB chip may hold a reply.
 
 /**
@@ -134,6 +143,9 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
     private var answeredAt = 0.0
     private var atBody = false // Requests go to the body computer. Only the whole setup leads back.
     private var connected = false // The car has answered since the last setup.
+
+    /** The adapter may pass on nothing but the dash light: [EAR]. Null: not known, another run of the app may have been cut off in the middle of it. */
+    private var deaf: Boolean? = if (car.hasDimmer) null else false
 
     /** Cars before CAN: a last digit that ends the wait after one reply, when this adapter and car can do that. */
     private var count = ""
@@ -165,7 +177,10 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
 
     override fun close() = link.close()
 
-    /** The only transmit site. No raw commands from the screen or from files. */
+    /** The only transmit site. Used by [exchange], which looks into the list first, and by [listen] for its one fixed command. */
+    private fun send(text: String) = link.write(text.toByteArray(Charsets.US_ASCII))
+
+    /** One request and its answer. No raw commands from the screen or from files. */
     internal fun exchange(command: String): List<String> {
         require(command in car.allowed) { "Request outside read-only allowlist" }
         val before = state
@@ -183,8 +198,8 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
         // else it means the adapter may have restarted without its setup, so nothing is sent.
         if (command == "ATI") link.discardInput() else if (!silent()) throw Interrupted()
         if (command == BODY) atBody = true // Even if it is not confirmed.
-        val spare = if (toCar || command == BODY || command == BODY_PAIR || command in ENGINE_PAIR) SPARE else ""
-        link.write((spare + command + "\r").toByteArray(Charsets.US_ASCII))
+        val spare = if (toCar || command == BODY || command == BODY_PAIR || command in ENGINE_PAIR || command in EAR || command == DEFAULTS) SPARE else ""
+        send(spare + command + "\r")
         val patience = if (connected || !toCar) timeoutMs else maxOf(timeoutMs, wire.wakeMs ?: 0)
         val reply = receive(patience) ?: throw AdapterError("Adapter stopped responding. Check the adapter and the ignition.")
         if (!extra) state = before
@@ -255,6 +270,14 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
     fun configure() {
         connected = false
         if (!found && car.ways[way].restS > 0) pace.pause(car.ways[way].restS)
+        if (deaf != false) {
+            val fine = exchange(DEFAULTS).lastOrNull()?.endsWith("OK") == true // It may say the command again before that.
+            if (!fine && deaf == true || state == State.LOST) {
+                state = State.LOST
+                throw AdapterError("Adapter did not go back to its own settings.")
+            }
+            deaf = false
+        }
         for (command in car.ways[way].setup) {
             if (pace.stopped) throw AdapterError("Connection cancelled.")
             if (exchange(command) != listOf("OK") || state == State.LOST) {
@@ -522,6 +545,47 @@ internal class Adapter(private val link: SerialLink, private val pace: Pace, val
             before = value
         }
         return null
+    }
+
+    // ---- dash light, from a message the car sends by itself: listening only -------------------
+
+    /**
+     * How bright the car's own dash is, from 1 to 18, or null. The car is asked nothing. It takes about a second. Whatever happens, the engine
+     * computer is asked nothing before the adapter has answered ATI, went back to its own settings and took the whole setup.
+     */
+    fun hearDash(seconds: Double): Int? {
+        if (!ready || !car.hasDimmer) return null
+        var level: Int? = null
+        try {
+            deaf = true
+            EAR.forEach(::accept)
+            level = listen(seconds)
+        } catch (e: AdapterError) {
+            // Nothing heard then.
+        }
+        state = State.LOST
+        recover()
+        return level
+    }
+
+    private fun listen(seconds: Double): Int? {
+        if (state != State.READY || !silent()) throw Interrupted()
+        state = State.LOST
+        send(SPARE + LISTEN + "\r")
+        val until = pace.now() + seconds + link.lagMs / 1000.0
+        val line = StringBuilder()
+        var level: Int? = null
+        while (level == null && !pace.stopped && pace.now() < until) for (byte in link.read(LISTEN_STEP_MS)) when (val said = (byte.toInt() and 255).toChar()) {
+            '>' -> return level // It ended by itself, for example with BUFFER FULL.
+            '\r', '\n' -> {
+                level = level ?: dashLevel(line.toString())
+                line.setLength(0)
+            }
+            else -> if (line.length < NAME_CHARS * 2) line.append(said)
+        }
+        send(" ") // Any character ends the listening, and a space alone means nothing.
+        receive(LISTEN_END_MS + link.lagMs)
+        return level
     }
 
     // ---- trouble codes: reading only ---------------------------------------------------------
