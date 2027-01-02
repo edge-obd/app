@@ -50,7 +50,24 @@ class MetricTrend(
     val metric: Metric, val points: List<Double>, val text: String, val level: Level,
     /** The newest trips and the first ones, each as one number. Null until there are enough trips. */
     val now: Double? = null, val before: Double? = null, val word: String = "Learning",
-)
+    /** Up to here the reading is usual for this car, whatever it was before. Null when the guide does not say. */
+    val usualTo: Double? = null,
+) {
+    /** The newest five trips against the five before them: 1 worse, 0 no clear change, -1 better. Null while there are too few. */
+    val lately: Int? get() {
+        if (points.size < 2 * NEWEST_OF_MANY) return null
+        val newest = middle(points.takeLast(NEWEST_OF_MANY))
+        val worse = worseBy(metric, newest, middle(points.dropLast(NEWEST_OF_MANY).takeLast(NEWEST_OF_MANY)))
+        return if (worse >= metric.step && (usualTo == null || newest > usualTo)) 1 else if (worse <= -metric.step) -1 else 0
+    }
+
+    /** What sets off its warning. */
+    val warns: String get() {
+        val step = "${show(Units.size(metric.unit, metric.step), metric.decimals)} ${Units.name(metric.unit)}".trim()
+        val how = if (metric.upIsWorse == false) "$step less than on your first trips" else if (metric.upIsWorse == null) "$step further from zero than on your first trips" else "$step more than on your first trips"
+        return if (usualTo == null) "$how." else "$how, and over ${Units.text(metric.unit, usualTo, metric.decimals)}."
+    }
+}
 
 /** The newest trips are taken together, so that one odd trip is no trend. Five once there are enough: fewer false alarms. */
 private const val NEWEST = 3
@@ -76,8 +93,12 @@ internal fun worseBy(metric: Metric, now: Double, before: Double): Double = when
     false -> before - now
 }
 
-/** Compares the newest trips with the first ones. It says nothing about when a part will fail. */
-fun trendsOf(trips: List<TripSummary>): List<MetricTrend> {
+/**
+ * Compares the newest trips with the first ones. It says nothing about when a part will fail. With the [car] a temperature that rose but is still
+ * usual is no warning: after short first trips, which stay cool, every normal trip would set one off.
+ */
+fun trendsOf(trips: List<TripSummary>, car: CarProfile? = null): List<MetricTrend> {
+    val limits = car?.let { Guides.of(it).limits }
     val inOrder = trips.sortedBy { it.id.substringAfter("_USB_") }
     return Metric.entries.mapNotNull { metric ->
         val points = inOrder.mapNotNull { it.values[metric] }
@@ -93,14 +114,21 @@ fun trendsOf(trips: List<TripSummary>): List<MetricTrend> {
         val changed = abs(now - before) >= metric.step
         // From lean to rich or back: no further from zero, and still a big change.
         val jumped = metric.upIsWorse == null && now * before < 0 && abs(now - before) >= 2 * metric.step
+        val usualTo = when (metric) {
+            Metric.COOLANT_TOP -> limits?.coolantUsual?.endInclusive
+            Metric.TRANS_TOP -> limits?.transUsual?.endInclusive
+            else -> null
+        }
+        val usual = usualTo != null && now <= usualTo
         val word = when {
             !changed -> "Steady."
+            usual && worse >= metric.step -> "Still usual. Higher than on the first trips, which were shorter or cooler."
             worse >= metric.step -> "Worse than before. ${metric.hint}"
             worse <= -metric.step -> "Better than before."
             jumped -> "Changed to the other side. ${metric.hint}"
             else -> "Changed."
         }
-        MetricTrend(metric, points, "Now ${say(now)}, before ${say(before)}. $word", if (changed && worse >= metric.step || jumped && worse > -metric.step) Level.WATCH else Level.NONE, now, before, word.substringBefore('.').substringBefore(" than").substringBefore(" to"))
+        MetricTrend(metric, points, "Now ${say(now)}, before ${say(before)}. $word", if (!usual && (changed && worse >= metric.step || jumped && worse > -metric.step)) Level.WATCH else Level.NONE, now, before, word.substringBefore('.').substringBefore(" than").substringBefore(" to"), usualTo)
     }
 }
 

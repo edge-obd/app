@@ -343,8 +343,29 @@ class ScreenPictureTest {
             Triple("calm", Cars.EDGE, check(*Array(8) { few })), Triple("none", Cars.EDGE, null),
             Triple("six", Cars.ALL.first { it.ecoBoost && it.cylinders == 6 }, check(*Array(6) { listOf(0, 1, 0, 1, 4, 0) })),
         )) page("engine-$name", "w360dp-h760dp-xhdpi") { Page { EngineCard(car, found, if (name == "look" || name == "six") .28f else null) } }
+        // SIMULATED chances. They belong to cylinder 2, so they may not show up on a car whose cylinder 3 stands out.
+        val chances = demoFeedback().health!!
+        page("engine-chances", "w360dp-h1000dp-xhdpi") { Page { EngineCard(Cars.EDGE, check(few, listOf(0, 9, 1, 0), few, listOf(0, 7, 1, 0), few, listOf(0, 20, 0, 2)), null, null, chances) } }
+        assertTrue(said.keys.any { it.startsWith("Next with the same fault") })
+        page("engine-other", "w360dp-h760dp-xhdpi") { Page { EngineCard(Cars.EDGE, check(few, listOf(0, 1, 9, 0), few, listOf(0, 1, 7, 0), few, listOf(0, 0, 20, 2)), null, null, chances) } }
+        assertTrue(said.keys.none { it.startsWith("Next with the same fault") })
         page("settings-advanced", "w360dp-h700dp-xhdpi") { Page { Advanced(start = true) { DimCard(AppSettings(LocalContext.current)); DashcamSoon() } } }
         assertTrue(said.keys.any { it.startsWith("Dim at night") })
+    }
+
+    /** SIMULATED trips: every reading in one line, then one of them with its details. */
+    @Test fun ecoBoostInShort() {
+        val lines = ecoBoostCheck(Cars.EDGE, demoTrips(Cars.EDGE, 0))
+        val odds = demoFeedback().health!!.odds
+        page("eco-closed", "w360dp-h820dp-xhdpi") { Page { EcoBoostCard(lines, odds) } }
+        assertTrue("$said", said.keys.none { "What sets off" in it } && lines.all { it.name in said && it.short in said })
+        assertTrue("cut off: $said", lines.none { said[it.name] == true || said[it.short] == true })
+        assertEquals("Plug\u00A048\u00A0%, Coil\u00A041\u00A0%", likelyOf(listOf(Odds("Plug", 48), Odds("Coil", 41), Odds("Injector", 11))))
+        assertEquals("Pump\u00A060\u00A0%", likelyOf(listOf(Odds("Sensor", 40), Odds("Pump", 60))))
+        for (topic in listOf(EcoTopic.MISFIRES, EcoTopic.TRANSMISSION)) {
+            page("eco-${topic.name.lowercase()}", "w360dp-h1500dp-xhdpi") { Page { EcoBoostCard(lines, odds, topic) } }
+            assertTrue("$said", "What sets off the warning" in said && "Look first" in said)
+        }
     }
 
     @Test fun settingsScreen() {

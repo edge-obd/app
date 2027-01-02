@@ -262,12 +262,12 @@ It goes out with your own account. **Look at the video first:** it may show face
 
 The newest trips are compared with the first ones of the same car.
 
-- **Engine health alert**, on EcoBoost cars that count misfires by cylinder: a bar over each cylinder shows its misfires on the last 10 trips, and how many came in hard pulls, with cool intake air (under 20 °C, 68 °F) or not. When one cylinder misfires far more than the others, its coil and spark plug light up, and the card says where to look first. Tap a cylinder for its numbers. The Ford® Edge 2.0L is shown as you see it from the front bumper with the hood up: cylinder 1 on the left, passenger side. It does not say which part is the cause.
+- **Engine health alert**, on EcoBoost cars that count misfires by cylinder: a bar over each cylinder shows its misfires on the last 10 trips, and how many came in hard pulls, with cool intake air (under 20 °C, 68 °F) or not. When one cylinder misfires far more than the others, its coil and spark plug light up, and the card says where to look first. Tap a cylinder for its numbers. The Ford® Edge 2.0L is shown as you see it from the front bumper with the hood up: cylinder 1 on the left, passenger side. The count does not say which part is the cause. When the [analysis](#edge-obd-analysis) has worked it out for your car, the card also shows **the chance** of plug, coil and injector, and which cylinder may be next with the same fault. Those are estimates.
 - **Plug and coil** under each cylinder: no car tells the wear of these parts. *check* and *watch* come from the misfires, *ok* means none gather there. A percentage is **an estimate**: what is left of the interval, when you add *Spark plugs* (or *Coils*) under *Service* with the miles of the change and the interval from the owner's manual.
 - **Wear of the parts:** how far the readings of each part have moved. More [below](#wear-of-the-parts).
 - **EcoBoost check**, on cars with an EcoBoost engine: what such an engine lives by, line by line, and what your trips say about it. More [below](#the-ecoboost-check).
 - **Service:** *Enter* the mileage, and *Add service* for what gets done on the car, with the interval from the owner's manual. The app says what is due. Afterwards tap *Done today*.
-- **Trends:** those that got worse come first. The green band is where the value was on the first trips. A trend needs at least 6 trips.
+- **Trends:** those that got worse come first. The green band is where the value was on the first trips. A trend needs at least 6 trips. Tap one to see what sets off its warning. A temperature that is higher than on your first trips but still usual for the car is no warning.
 - **Battery:** its charge and age, on the Ford® Edge.
 - **Vampire drain:** what the parked car took from the battery, over how many hours, and how much that is all the time in milliamps. **An estimate:** it takes a battery of 70 Ah for granted. Best with the charge the Ford® Edge tells before and after a stop. Other cars: only from the voltage, which shows a large drain and no small one.
 - **Trouble codes over time:** when a code was first and last seen. It only knows codes read during a trip.
@@ -295,7 +295,7 @@ It cannot say when a part will fail.
 
 ### The EcoBoost check
 
-One line for each thing a small turbo engine lives by, the most urgent first. Tap a line for what it means and where to look first.
+One line for each thing a small turbo engine lives by, the most urgent first. Each says its state in a word, and where to look first when something is up. Tap it for the details: what speaks for a fault and what against it, whether it got worse over the last 10 trips, what sets off the warning, and what it means.
 
 | Line | What the app looks at |
 |---|---|
@@ -310,11 +310,11 @@ One line for each thing a small turbo engine lives by, the most urgent first. Ta
 
 | It says | Meaning |
 |---|---|
-| Look here first | clearly out of line, or a stored trouble code belongs to it |
+| Look here | clearly out of line, or a stored trouble code belongs to it |
 | Watch | it moved, or a pending code belongs to it |
-| Nothing unusual seen | in the trips it counted. Not a promise that all is well |
-| Not enough trips yet | most lines need at least 6 |
-| This car does not tell | your car gave no such reading. Most often the case for the first two lines, except on the 2015 to 2018 Edge 2.0L |
+| No sign | in the trips it counted. Not a promise that all is well |
+| Learning | most lines need at least 6 |
+| Not told | your car gave no such reading. Most often the case for the first two lines, except on the 2015 to 2018 Edge 2.0L |
 
 **No reading shows the coolant level.** Ford® has a [bulletin about coolant getting into the cylinders](https://static.nhtsa.gov/odi/tsbs/2022/MC-10214126-0001.pdf) of the 2015 to 2018 Edge and the 2017 to 2019 Fusion, Escape, MKZ and MKC with the 2.0L. Look at the tank now and then, engine cold, and **never open a hot cap**. If the level keeps dropping, have a shop test it.
 

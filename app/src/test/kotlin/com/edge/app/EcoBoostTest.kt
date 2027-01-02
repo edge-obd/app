@@ -227,4 +227,28 @@ class EcoBoostTest {
     @Test fun `no line promises or predicts`() {
         for (topic in EcoTopic.entries) for (word in listOf("your engine is fine", "will fail", "\u2014")) assertTrue(topic.title, word !in topic.means + topic.first)
     }
+
+    /** SIMULATED: the first trips were short, so their fluid stayed cool. */
+    @Test fun `a fluid that is hotter than on short first trips but still usual is no warning`() {
+        fun trips(now: Double) = (0..14).map { trip(it, mapOf(Metric.TRANS_TOP to if (it < 10) 70.0 else now, Metric.TURNS to 24.7)) }
+        val usual = line(EcoTopic.TRANSMISSION, trips(82.0))
+        assertEquals(usual.text, EcoState.FINE, usual.state)
+        assertTrue(usual.clues.none { it.speaks })
+        val trend = trendsOf(trips(82.0), Cars.EDGE).single { it.metric == Metric.TRANS_TOP }
+        assertEquals(Level.NONE, trend.level)
+        assertEquals("Still usual", trend.word)
+        assertEquals("No part may look worn by it", Level.NONE, wearOf(trendsOf(trips(82.0), Cars.EDGE)).single { it.part == WearPart.TRANSMISSION }.level)
+        val hot = line(EcoTopic.TRANSMISSION, trips(Guides.of(Cars.EDGE).limits.transUsual.endInclusive + 1))
+        assertEquals(hot.text, EcoState.WATCH, hot.state)
+        assertTrue(hot.clues.any { it.speaks })
+    }
+
+    @Test fun `every line says what sets it off and what speaks for it`() {
+        for (car in Cars.ALL.filter { it.ecoBoost }) for (line in ecoBoostCheck(car, demoTrips(car, 0))) {
+            assertEquals("${car.name}: ${line.topic}", line.state == EcoState.UNTOLD, line.warns.isEmpty())
+            assertTrue("${car.name}: ${line.topic} ${line.text}", line.state >= EcoState.FINE || line.topic == EcoTopic.FUEL || line.clues.any { it.speaks })
+            assertTrue(line.short, line.short.length <= 15)
+            assertTrue("${car.name}: ${line.text} against its details", "a little higher on the hotter" !in line.text || line.clues.none { it.text.startsWith("No more slip") })
+        }
+    }
 }

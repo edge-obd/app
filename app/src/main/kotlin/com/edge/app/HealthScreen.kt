@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edge.core.BATTERY_AH
@@ -93,7 +94,7 @@ fun serviceFile(context: Context, car: CarProfile) = File(context.filesDir, "ser
 
 @Composable
 fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book: CodeBook, now: Long = System.currentTimeMillis(), demo: Boolean = false, said: Feedback? = null, plug: List<PlugReading> = emptyList(), first: @Composable () -> Unit = {}) {
-    val trends = remember(trips, Units.fahrenheit) { trendsOf(trips) }
+    val trends = remember(car, trips, Units.fahrenheit) { trendsOf(trips, car) }
     val history = remember(trips) { codeHistoryOf(trips) }
     var changes by remember { mutableIntStateOf(0) } // The service list was changed.
     val miles = remember(changes, trips) { mileageOf(log.odometer, trips) }
@@ -107,9 +108,9 @@ fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book:
     Page {
         first()
         // Three trips without a count: this car does not tell it.
-        if (car.ecoBoost && BY_CYLINDER in car.columnsByHeader && (cylinders != null || trips.count { it.notes != null } < TIMES)) EngineCard(car, cylinders, plugs, coils)
-        if (wear.isNotEmpty() || byMiles.isNotEmpty()) WearCard(wear, byMiles)
-        if (eco.isNotEmpty()) EcoBoostCard(eco)
+        if (car.ecoBoost && BY_CYLINDER in car.columnsByHeader && (cylinders != null || trips.count { it.notes != null } < TIMES)) EngineCard(car, cylinders, plugs, coils, said?.health)
+        if (wear.isNotEmpty() || byMiles.isNotEmpty()) WearCard(wear, byMiles, said?.health?.worn.orEmpty())
+        if (eco.isNotEmpty()) EcoBoostCard(eco, said?.health?.odds.orEmpty())
         if (said != null) AnalysisOverTrips(said, demo)
         Overview(trends, history, due, trips.size)
         ServicePart(log, miles, due, now) { changes++ }
@@ -143,11 +144,11 @@ internal fun LookAtCard(look: LookAt, scenario: String?) {
 
 /** How far each part has moved from the first trips of this car. The owner's wish of 2026-12-27: to see the wear of the parts. */
 @Composable
-internal fun WearCard(parts: List<PartWear>, byMiles: List<Pair<String, Float>>) {
+internal fun WearCard(parts: List<PartWear>, byMiles: List<Pair<String, Float>>, worn: Map<WearPart, Int> = emptyMap()) {
     val worst = parts.maxOfOrNull { it.level } ?: Level.NONE
     Card(colourOf(worst).takeIf { worst != Level.NONE }) {
         Heading(Signs.WRENCH, "Wear of the parts", if (parts.isEmpty()) "By mileage" else wearSummary(parts), if (parts.all { it.share == null }) Ink.cold else colourOf(worst))
-        for (one in parts) WearRow(one)
+        for (one in parts) WearRow(one, worn[one.part])
         for ((name, used) in byMiles) Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             WearLine(signOf(name), name, "${(used * 100).roundToInt()} % of its interval", if (used >= 1) Ink.over else Ink.grey)
             Bar(used, if (used >= 1) Ink.over else Ink.grey)
@@ -165,7 +166,7 @@ private fun WearLine(sign: ImageVector, name: String, words: String, colour: Col
 
 /** Opens on a tap. */
 @Composable
-private fun WearRow(one: PartWear) {
+private fun WearRow(one: PartWear, chance: Int?) {
     var open by rememberSaveable(one.part) { mutableStateOf(false) }
     val colour = if (one.share == null) Ink.cold else colourOf(one.level)
     Column(
@@ -176,6 +177,7 @@ private fun WearRow(one: PartWear) {
         Bar(one.share ?: 0f, colour)
         if (open) {
             Dim(one.text)
+            if (chance != null) Line("Chance that it is worn, estimate", "$chance %", if (chance >= 50) Ink.watch else Ink.text)
             Text("${one.part.shows} ${one.part.first}", color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
         }
     }
@@ -194,35 +196,81 @@ private fun signOf(part: WearPart): ImageVector = when (part) {
 
 /** What matters for a small turbo engine, the most urgent first. The states come from [ecoBoostCheck]. */
 @Composable
-internal fun EcoBoostCard(lines: List<EcoLine>) {
+internal fun EcoBoostCard(lines: List<EcoLine>, odds: Map<EcoTopic, List<Odds>> = emptyMap(), open: EcoTopic? = null) {
     val worst = lines.minOf { it.state }
     Card(colourOf(worst).takeIf { worst < EcoState.FINE }) {
         Heading(Signs.ENGINE, "EcoBoost check", ecoSummary(lines), colourOf(worst))
-        for (line in lines) EcoRow(line)
-        Dim("Early signs, not a diagnosis. Tap a line for what it means and where to look first.")
+        for (line in lines) EcoRow(line, odds[line.topic].orEmpty(), line.topic == open)
+        Dim("Early signs, not a diagnosis. Tap a line for the details.")
     }
 }
 
-/** Opens on a tap. */
+/** One short line: its state and, when something is up, the first thing to look at. A tap opens why. */
 @Composable
-private fun EcoRow(line: EcoLine) {
-    var open by rememberSaveable(line.topic) { mutableStateOf(false) }
+private fun EcoRow(line: EcoLine, odds: List<Odds>, start: Boolean) {
+    var open by rememberSaveable(line.topic) { mutableStateOf(start) }
     val colour = colourOf(line.state)
-    Row(
+    Column(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Open" else "Closed" },
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Badge(signOf(line.topic), colour, 32.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(line.topic.title, color = Ink.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
-            Text(line.words, color = colour, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
-            Dim(line.text)
-            if (open) {
-                Text(line.topic.means, color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
-                Text("Look first: ${line.topic.first}", color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Badge(signOf(line.topic), colour, 28.dp)
+            Column(Modifier.weight(1f)) {
+                Text(if (open) line.topic.title else line.name, color = Ink.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
+                if (line.state < EcoState.FINE && !open) Dim(likelyOf(odds) ?: "First: ${line.topic.first.substringBefore(',').substringBefore('.')}")
             }
+            Text(line.short, color = colour, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+            Icon(Signs.DOWN, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = Ink.dim)
         }
-        Icon(Signs.DOWN, null, Modifier.size(20.dp).rotate(if (open) 180f else 0f), tint = Ink.dim)
+        if (open) {
+            Text(line.text, color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+            if (odds.isNotEmpty()) {
+                Part("Likely cause, estimate")
+                OddsBars(odds)
+            }
+            if (line.clues.isNotEmpty()) Part(if (line.state < EcoState.FINE) "What speaks for it, and against" else "What was compared")
+            for (clue in line.clues.sortedByDescending { it.speaks }) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(if (clue.speaks) Signs.WARNING else Signs.CHECK, if (clue.speaks) "For" else "Against", Modifier.size(16.dp), tint = if (clue.speaks) Ink.watch else Ink.good)
+                Dim(clue.text)
+            }
+            when (line.lately) {
+                1 -> Dim("Got worse over the last 10 trips.")
+                0 -> Dim("Not getting worse over the last 10 trips.")
+                -1 -> Dim("Got better over the last 10 trips.")
+                else -> Unit
+            }
+            if (line.warns.isNotEmpty()) {
+                Part("What sets off the warning")
+                Dim(line.warns)
+            }
+            Part("What it means")
+            Dim(line.topic.means)
+            Part("Look first")
+            Dim(line.topic.first.replaceFirstChar(Char::uppercase))
+        }
+    }
+}
+
+/** The likeliest cause. A second one that is nearly as likely is named too: alone, the first would look surer than it is. */
+internal fun likelyOf(odds: List<Odds>): String? {
+    val most = odds.maxByOrNull { it.percent } ?: return null
+    val close = odds.filter { it !== most && most.percent - it.percent < CLOSE }.maxByOrNull { it.percent }
+    return listOfNotNull(most, close).joinToString { "${it.name}\u00A0${it.percent}\u00A0%" }.replaceFirstChar(Char::uppercase)
+}
+
+private const val CLOSE = 15
+
+@Composable
+internal fun Part(text: String) = Text(text, color = Ink.text, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
+
+/** Chances in percent, each as a bar. In the order they came: the order is no ranking where they lie close together. */
+@Composable
+internal fun OddsBars(odds: List<Odds>) {
+    for (one in odds) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Text(one.name, Modifier.weight(.45f), color = Ink.text, fontSize = 13.sp, lineHeight = 17.sp)
+        Column(Modifier.weight(.4f)) { Bar(one.percent / 100f, Ink.cold) }
+        Text("${one.percent} %", Modifier.weight(.15f), color = Ink.text, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.End)
     }
 }
 
@@ -303,6 +351,7 @@ private fun TrendCard(trend: MetricTrend) {
         if (points.size > 1 && trend.level == Level.NONE) Curve(points, trend, colour)
         Text(trend.text, color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp)
         if (trend.level == Level.NONE) Dim(metric.hint)
+        if (trend.before != null) Dim("Warns at ${trend.warns}" + when (trend.lately) { 1 -> " Got worse over the last 10 trips."; 0 -> " Not getting worse over the last 10 trips."; -1 -> " Got better over the last 10 trips."; else -> "" })
         if (trend.before != null) Dim("The band is where it was on the first trips.")
     }
 }

@@ -109,4 +109,16 @@ class FeedbackTest {
             {"trip":"edge-2027-01-15-0000000000000044","minutes":0.3,"judged s":19,"parts":[],"level":"none","title":"Too short to judge","text":""}],
             "exam":{"simulated":true,"healthy drives":8,"false alarms":1,"checks":35,"faults":[{"fault":"Vacuum leak","unit":"mm hole","noticed from":4,"seen":[]},{"fault":"Slipping converter","unit":"rpm","noticed from":null,"seen":[]}]}}"""
     }
+
+    @Test fun chancesForThisCarAreReadAndNothingIsTrusted() {
+        assertNull("an answer without them", feedbackOf(ANSWER).health)
+        fun health(json: String) = feedbackOf("{\"format\":1,\"health\":$json}").health!!
+        val said = health("""{"date":"2027-01-02","cylinder":{"number":2,"parts":[{"name":"Spark plug","percent":47.6}],"next":[{"name":"Cylinder 1","percent":30}],"text":"Too close to call."},"odds":{"HEAT":[{"name":"Thermostat","percent":60}],"SOMETHING":[{"name":"x","percent":1}]},"worn":{"TURBO":12,"WHEEL":50}}""")
+        assertEquals(48, said.cylinder!!.parts.single().percent)
+        assertEquals("Cylinder 1", said.cylinder!!.next.single().name)
+        assertEquals(setOf(EcoTopic.HEAT), said.odds.keys)
+        assertEquals(mapOf(WearPart.TURBO to 12), said.worn)
+        val bad = health("""{"cylinder":{"parts":[{"name":"Coil","percent":140},{"name":"","percent":5},{"percent":5},"x"],"next":7},"odds":[],"worn":{"TURBO":-3}}""")
+        assertTrue(bad.cylinder!!.parts.isEmpty() && bad.cylinder!!.next.isEmpty() && bad.odds.isEmpty() && bad.worn.isEmpty())
+    }
 }

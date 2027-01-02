@@ -169,7 +169,7 @@ private val ELSE = Color(0xFF7C8791)
  * each cylinder its misfires, below it the life of its plug and its coil. A tap on any tells its count. Null [check]: no trip has a count yet.
  */
 @Composable
-internal fun EngineCard(car: CarProfile, check: CylinderCheck?, plugs: Float? = null, coils: Float? = null) {
+internal fun EngineCard(car: CarProfile, check: CylinderCheck?, plugs: Float? = null, coils: Float? = null, said: HealthSaid? = null) {
     val worst = check?.worst
     val colour = if (worst != null) colourOf(worst.state) else if (check?.all?.all { it.state == EcoState.FINE } == true) Ink.good else Ink.cold
     Card(colour.takeIf { worst != null }) {
@@ -203,13 +203,31 @@ internal fun EngineCard(car: CarProfile, check: CylinderCheck?, plugs: Float? = 
             }
             val words = shown?.let { wordsFor(it, check.trips) } ?: listOf("${check.sum} misfires in all on the last ${check.trips} trips. A few are normal. Tap a cylinder.")
             for ((i, one) in words.withIndex()) Text(one, color = Ink.text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (i == 0 && shown === worst && worst != null) FontWeight.Bold else FontWeight.Normal)
-            Dim("Misfires as the car counted them. It does not say which part is the cause.")
+            // An old answer about another cylinder would mislead.
+            val chances = said?.cylinder?.takeIf { it.number == worst?.number }
+            if (chances != null) Chances(chances, said.date)
+            Dim(if (chances == null) "Misfires as the car counted them. It does not say which part is the cause." else "Misfires as the car counted them. The chances are estimates, not a diagnosis.")
             Dim(
                 "Plug and coil: the car tells no wear. \"ok\" means no misfires gather there. " +
                     if (plugs == null) "For a life estimate in percent, add \"Spark plugs\" under Service with the miles of the change and the interval in the owner's manual." else "Percent is an estimate: what is left of the interval you entered under Service.",
             )
         }
     }
+}
+
+/** What the analysis worked out for this car: the likely part, and who may be next with the same fault. */
+@Composable
+private fun Chances(said: CylinderSaid, date: String) {
+    if (said.parts.isNotEmpty()) {
+        Part("Likely part in cylinder ${said.number}, estimate")
+        OddsBars(said.parts)
+    }
+    if (said.next.isNotEmpty()) {
+        Part("Next with the same fault, estimate")
+        OddsBars(said.next)
+    }
+    if (said.text.isNotEmpty()) Text(said.text, color = Ink.text, fontSize = 14.sp, lineHeight = 19.sp)
+    if (date.isNotEmpty()) Dim("EDGE-OBD analysis of $date")
 }
 
 @Composable

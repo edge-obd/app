@@ -20,11 +20,14 @@ class PartWear(val part: WearPart, val share: Float?, val level: Level, val word
 
 private const val COUNTS = .5f
 
+/** The most a reading can say that moved but is still usual for the car. */
+private const val STILL_USUAL = .2f
+
 /** The parts this car tells something about, the most worn first. [eco] is the EcoBoost check of the same trips: the two must not contradict each other. */
 fun wearOf(trends: List<MetricTrend>, eco: List<EcoLine> = emptyList()): List<PartWear> = WearPart.entries.mapNotNull { part ->
     val own = trends.filter { it.metric in part.metrics }
     if (own.isEmpty()) return@mapNotNull null
-    val known = own.mapNotNull { trend -> trend.now?.let { now -> trend to (worseBy(trend.metric, now, trend.before!!) / trend.metric.step / 2).toFloat().coerceIn(0f, 1f) } }
+    val known = own.mapNotNull { trend -> trend.now?.let { now -> trend to (worseBy(trend.metric, now, trend.before!!) / trend.metric.step / 2).toFloat().coerceIn(0f, if (trend.usualTo != null && now <= trend.usualTo) STILL_USUAL else 1f) } }
     val worst = known.maxByOrNull { it.second }
     val check = part.topic?.let { topic -> eco.firstOrNull { it.topic == topic && it.state < EcoState.FINE } }
     val floor = when (check?.state) { EcoState.LOOK -> 1f; EcoState.WATCH -> COUNTS; else -> 0f }

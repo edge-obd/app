@@ -1,6 +1,7 @@
 package com.edge.app
 
 import java.io.IOException
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -24,11 +25,20 @@ class TripSaid(
 /** SIMULATED faults put into the car's own drives: from which size on it was noticed. */
 class ExamFault(val fault: String, val unit: String, val from: Double?)
 
+/** One possible cause and its chance in percent, an ESTIMATE of the analysis. */
+class Odds(val name: String, val percent: Int)
+
+/** The cylinder that misfires: which part it may be, and which cylinder may be the next with the same fault. */
+class CylinderSaid(val number: Int, val parts: List<Odds>, val next: List<Odds>, val text: String)
+
+/** What the large models worked out for this one car, now and then and not after every trip. */
+class HealthSaid(val date: String, val cylinder: CylinderSaid?, val odds: Map<EcoTopic, List<Odds>>, /** The chance that the part is worn. */ val worn: Map<WearPart, Int>)
+
 /** The answer of the analysis about this phone's trips. Worked out far away, after a trip was sent. The phone only shows it. */
 class Feedback(
     val say: Say, val title: String, val text: String, val judged: Int, val needed: Int, val expect: Map<Driving, TrimRange>,
     /** Newest first. */
-    val trips: List<TripSaid>, val exam: List<ExamFault>,
+    val trips: List<TripSaid>, val exam: List<ExamFault>, val health: HealthSaid? = null,
 )
 
 enum class Driving(val key: String, val words: String) {
@@ -63,10 +73,25 @@ fun feedbackOf(json: String): Feedback = try {
             )
         },
         all.optJSONObject("exam")?.optJSONArray("faults").each().take(20).map { ExamFault(it.words("fault", 40), it.words("unit", 30), it.number("noticed from")) },
+        all.optJSONObject("health")?.let(::healthOf),
     )
 } catch (e: JSONException) {
     throw IOException("The analysis cannot be read", e)
 }
+
+private fun healthOf(all: JSONObject): HealthSaid {
+    val odds = all.optJSONObject("odds")
+    val worn = all.optJSONObject("worn")
+    return HealthSaid(
+        all.words("date", 12),
+        all.optJSONObject("cylinder")?.let { one -> CylinderSaid(one.optInt("number"), oddsOf(one.optJSONArray("parts")), oddsOf(one.optJSONArray("next")), one.words("text", 300)) },
+        EcoTopic.entries.associateWith { oddsOf(odds?.optJSONArray(it.name)) }.filterValues { it.isNotEmpty() },
+        WearPart.entries.mapNotNull { part -> worn?.number(part.name)?.takeIf { it in 0.0..100.0 }?.let { part to it.roundToInt() } }.toMap(),
+    )
+}
+
+/** Without a name or outside of 0 to 100 it is no chance. */
+private fun oddsOf(list: JSONArray?): List<Odds> = list.each().take(8).mapNotNull { one -> one.number("percent")?.takeIf { it in 0.0..100.0 }?.let { Odds(one.words("name", 40), it.roundToInt()) } }.filter { it.name.isNotBlank() }
 
 private fun sayOf(from: JSONObject) = Say.entries.find { it.name.equals(from.optString("level"), ignoreCase = true) } ?: Say.NONE
 private fun JSONObject.words(name: String, most: Int) = optString(name).filter { !it.isISOControl() }.take(most)
@@ -87,5 +112,10 @@ fun demoFeedback(): Feedback {
             else TripSaid("demo-$i", Say.OK, "As expected", "", 90, gap)
         },
         listOf(ExamFault("Vacuum leak", "mm hole", 3.0), ExamFault("Weak fuel supply", "% less pressure", 15.0), ExamFault("Boost leak", "% of the boost", 20.0), ExamFault("Slipping converter", "rpm", null)),
+        HealthSaid(
+            "", CylinderSaid(2, listOf(Odds("Spark plug", 46), Odds("Coil", 38), Odds("Injector", 16)), listOf(Odds("Cylinder 1", 35), Odds("Cylinder 3", 34), Odds("Cylinder 4", 31)), "Cylinders 1, 3 and 4 are too close to call."),
+            mapOf(EcoTopic.MISFIRES to listOf(Odds("Spark plug", 46), Odds("Coil", 38), Odds("Injector", 16)), EcoTopic.RAIL to listOf(Odds("High-pressure pump", 52), Odds("Pump in the tank", 30), Odds("Pressure sensor", 18))),
+            emptyMap(),
+        ),
     )
 }

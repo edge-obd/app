@@ -49,8 +49,17 @@ enum class EcoTopic(val title: String, val means: String, val first: String, pri
     fun has(code: String) = codes.matches(code)
 }
 
-/** One line of the check. [trips]: on how many of them the reading was there. */
-class EcoLine(val topic: EcoTopic, val state: EcoState, val text: String, val trips: Int) {
+/** One reading that speaks for a fault, or against it. */
+class Clue(val text: String, val speaks: Boolean)
+
+/** One line of the check. [trips]: on how many of them the reading was there. [warns]: what sets it off. [lately]: see [MetricTrend.lately]. */
+class EcoLine(val topic: EcoTopic, val state: EcoState, val text: String, val trips: Int, val clues: List<Clue> = emptyList(), val warns: String = "", val lately: Int? = null) {
+    /** For a line with little room. */
+    val short: String get() = when (state) { EcoState.LOOK -> "Look here"; EcoState.WATCH -> "Watch"; EcoState.FINE -> "No sign"; EcoState.FEW -> "Learning"; EcoState.UNTOLD -> "Not told" }
+
+    /** The title for one line. */
+    val name: String get() = when (topic) { EcoTopic.MISFIRES -> "Misfires"; EcoTopic.TRANSMISSION -> "Transmission"; else -> topic.title.substringBefore(",") }
+
     /** Never "it is fine": only that nothing was seen. */
     val words: String get() = if (state == EcoState.FINE) "Nothing unusual seen in ${counted(trips)}" else state.words
 }
@@ -277,7 +286,7 @@ internal fun sumOf(trips: List<List<Int>>): List<Int> = (0 until (trips.maxOfOrN
 private fun counted(count: Int) = if (count == 1) "1 trip" else "$count trips"
 
 /** Empty for a car without such an engine. The most urgent first. It says nothing about when a part will fail. */
-fun ecoBoostCheck(car: CarProfile, trips: List<TripSummary>, trends: List<MetricTrend> = trendsOf(trips)): List<EcoLine> =
+fun ecoBoostCheck(car: CarProfile, trips: List<TripSummary>, trends: List<MetricTrend> = trendsOf(trips, car)): List<EcoLine> =
     if (car.ecoBoost) EcoCheck(car, trips.sortedBy { it.id.substringAfter("_USB_") }, trends.associateBy { it.metric }).lines().sortedBy { it.state } else emptyList()
 
 /** The whole check in a few words. */
@@ -307,8 +316,63 @@ private class EcoCheck(private val car: CarProfile, private val trips: List<Trip
         val stored = codes?.stored.orEmpty().filter(topic::has)
         val pending = codes?.pending.orEmpty().filter(topic::has)
         val all = (stored + pending).distinct()
-        if (all.isEmpty()) return EcoLine(topic, state, text, count)
-        return EcoLine(topic, minOf(state, if (stored.isNotEmpty()) EcoState.LOOK else EcoState.WATCH), "Trouble code ${all.joinToString()}. $text", count)
+        val told = state != EcoState.UNTOLD
+        val clues = if (!told) emptyList() else cluesOf(topic) + listOfNotNull(if (all.isNotEmpty()) Clue("Trouble code ${all.joinToString()}", true) else if (codes != null) Clue("No trouble code that belongs to it", false) else null)
+        val warns = if (told) warnsAt(topic) else ""
+        if (all.isEmpty()) return EcoLine(topic, state, text, count, clues, warns, latelyOf(topic))
+        return EcoLine(topic, minOf(state, if (stored.isNotEmpty()) EcoState.LOOK else EcoState.WATCH), "Trouble code ${all.joinToString()}. $text", count, clues, warns, latelyOf(topic))
+    }
+
+    private fun trendsFor(topic: EcoTopic) = when (topic) {
+        EcoTopic.BOOST -> listOf(Metric.BOOST_RISE)
+        EcoTopic.RAIL -> listOf(Metric.RAIL_SHORT)
+        EcoTopic.MISFIRES -> listOf(Metric.MISFIRE_RATE)
+        EcoTopic.FUEL -> listOf(Metric.CRUISE_TRIM, Metric.IDLE_TRIM)
+        EcoTopic.KNOCK -> emptyList()
+        EcoTopic.HEAT -> listOf(Metric.COOLANT_TOP, Metric.WARM_UP)
+        EcoTopic.TRANSMISSION -> listOf(Metric.TRANS_TOP, Metric.TURNS)
+        EcoTopic.BATTERY -> listOf(Metric.KEY_VOLTS, Metric.VOLTS)
+    }.mapNotNull { trends[it] }.filter { it.now != null }
+
+    /** Over a fixed limit, whatever it was before. */
+    private fun over(metric: Metric, now: Double) = when (metric) {
+        Metric.COOLANT_TOP -> now >= limits.coolantWatch
+        Metric.TRANS_TOP -> now >= limits.transWatch
+        Metric.RAIL_SHORT -> now >= RAIL_WATCH
+        Metric.IDLE_TRIM, Metric.CRUISE_TRIM -> abs(now) >= limits.trimWatch
+        Metric.MISFIRE_RATE -> now >= MISFIRES_LOOK
+        else -> false
+    }
+
+    private fun cluesOf(topic: EcoTopic): List<Clue> = trendsFor(topic).map { Clue("${it.metric.title.removeSuffix("*")}: ${moved(it)}", it.level != Level.NONE || over(it.metric, it.now!!)) } + when (topic) {
+        EcoTopic.MISFIRES -> cylindersOf(trips)?.let { all -> listOf(all.worst?.let { Clue("Cylinder ${it.number}: ${it.misfires} of ${all.sum} misfires on the last ${all.trips} trips", true) } ?: Clue("No cylinder stands out", false)) }.orEmpty()
+        EcoTopic.KNOCK -> {
+            val octane = nowAndBefore(notes.mapNotNull { it.octane })
+            val charge = nowAndBefore(notes.mapNotNull { it.chargeOver })
+            listOfNotNull(
+                octane?.let { (now, before) -> Clue("Octane adjustment: ${show(now, 2, signed = true)}, before ${show(before, 2, signed = true)}", now > 0 || now - before >= OCTANE_JUMP) },
+                charge?.let { (now, before) -> Clue("Charge air over outside air: ${show(Units.size("°C", now))} ${Units.name("°C")}, before ${show(Units.size("°C", before))}", now - before >= CHARGE_HOTTER) },
+            )
+        }
+        EcoTopic.TRANSMISSION -> slipWhenHot()?.let { listOf(if (it >= Metric.TURNS.step) Clue("It slips more on the hotter trips", true) else Clue(if (it >= SLIGHT) "Slip on the hotter trips only a little higher" else "No more slip on the hotter trips", false)) }.orEmpty()
+        EcoTopic.BATTERY -> nowAndBefore(trips.mapNotNull { it.battery?.chargePercent?.toDouble() })?.let { (now, before) -> listOf(Clue("Charge: ${show(now)} %, before ${show(before)} %", now <= CHARGE_WATCH || before - now >= CHARGE_LOST)) }.orEmpty()
+        else -> emptyList()
+    }
+
+    /** The worst of its readings. */
+    private fun latelyOf(topic: EcoTopic): Int? = trendsFor(topic).mapNotNull { it.lately }.maxOrNull()
+
+    private fun degrees(size: Double) = "${show(Units.size("°C", size))} ${Units.name("°C")}"
+
+    private fun warnsAt(topic: EcoTopic): String = when (topic) {
+        EcoTopic.BOOST -> "Boost ${show(Metric.BOOST_RISE.step, 1)} s later than on your first trips."
+        EcoTopic.RAIL -> "Pressure ${show(RAIL_WATCH)} % under its target, or ${show(Metric.RAIL_SHORT.step)} % further under than on your first trips."
+        EcoTopic.MISFIRES -> "One cylinder far ahead of the others, or ${show(Metric.MISFIRE_RATE.step)} more misfires per 1000 turns than on your first trips."
+        EcoTopic.FUEL -> "Fuel trim ${show(limits.trimWatch)} % away from zero, ${show(Metric.IDLE_TRIM.step)} % further than on your first trips, or a jump after a fill-up."
+        EcoTopic.KNOCK -> "Octane adjustment over zero or up by ${show(OCTANE_JUMP, 1)}, more knocks per trip, or charge air ${degrees(CHARGE_HOTTER)} hotter than on your first trips."
+        EcoTopic.HEAT -> "Coolant ${Units.heat(limits.coolantWatch)}, oil ${Units.heat(limits.oilWatch)}, coolant ${degrees(Metric.COOLANT_TOP.step)} hotter than on your first trips and over ${Units.heat(limits.coolantUsual.endInclusive)}, or a warm-up ${show(Metric.WARM_UP.step)} min longer."
+        EcoTopic.TRANSMISSION -> "Fluid ${Units.heat(limits.transWatch)}, or ${degrees(Metric.TRANS_TOP.step)} hotter than on your first trips and over ${Units.heat(limits.transUsual.endInclusive)}, or more slip."
+        EcoTopic.BATTERY -> "Charge ${show(CHARGE_WATCH)} % or ${show(CHARGE_LOST)} % lost, ${show(Metric.KEY_VOLTS.step, 1)} V less before the start, or ${show(Metric.VOLTS.step, 1)} V less while charging."
     }
 
     private fun size(metric: Metric) = trends[metric]?.points?.size ?: 0

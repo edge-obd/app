@@ -228,4 +228,13 @@ class HealthTest {
         log.save(emptyList())
         assertEquals("written anew each time", 4, demoService(file, NOW).services.size)
     }
+
+    @Test fun `it says whether it still gets worse`() {
+        fun lately(vararg values: Double) = trend(Metric.BOOST_RISE, *values).lately
+        assertEquals("too few", null, lately(1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0))
+        assertEquals(1, lately(1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0))
+        assertEquals(0, lately(1.0, 1.1, 1.0, 1.1, 1.0, 1.0, 1.1, 1.0, 1.1, 1.0))
+        assertEquals(-1, lately(2.0, 2.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0))
+        assertEquals("0.5 s more than on your first trips.", trend(Metric.BOOST_RISE, 1.0).warns)
+    }
 }
