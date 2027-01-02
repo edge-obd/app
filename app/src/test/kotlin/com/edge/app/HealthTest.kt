@@ -151,10 +151,10 @@ class HealthTest {
     }
 
     @Test fun `what was noted of a turbo engine is kept, and what was not told stays unknown`() {
-        val all = notesOf(org.json.JSONObject(keptNotes(TurboNotes(true, listOf(1, 4, 0), listOf(0, 3, 0), 40.0, 90.5, -.45, 7, 15.0, 104.0, setOf("EOT (°C)"))).toString()))
-        assertEquals(listOf(true, listOf(1, 4, 0), listOf(0, 3, 0), 40.0, 90.5, -.45, 7, 15.0, 104.0, setOf("EOT (°C)")), listOf(all.coldStart, all.misfires, all.misfiresCold, all.fuelFrom, all.fuelTo, all.octane, all.knocks, all.chargeOver, all.oilTop, all.told))
+        val all = notesOf(org.json.JSONObject(keptNotes(TurboNotes(true, listOf(1, 4, 0), listOf(0, 3, 0), listOf(0, 1, 0), listOf(0, 1, 0), 40.0, 90.5, -.45, 7, 15.0, 104.0, setOf("EOT (°C)"))).toString()))
+        assertEquals(listOf(true, listOf(1, 4, 0), listOf(0, 3, 0), listOf(0, 1, 0), listOf(0, 1, 0), 40.0, 90.5, -.45, 7, 15.0, 104.0, setOf("EOT (°C)")), listOf(all.coldStart, all.misfires, all.misfiresCold, all.misfiresHard, all.misfiresCool, all.fuelFrom, all.fuelTo, all.octane, all.knocks, all.chargeOver, all.oilTop, all.told))
         val none = notesOf(org.json.JSONObject(keptNotes(TurboNotes()).toString()))
-        assertTrue(listOf(none.coldStart, none.misfires, none.misfiresCold, none.fuelFrom, none.fuelTo, none.octane, none.knocks, none.chargeOver, none.oilTop).all { it == null })
+        assertTrue(listOf(none.coldStart, none.misfires, none.misfiresCold, none.misfiresHard, none.misfiresCool, none.fuelFrom, none.fuelTo, none.octane, none.knocks, none.chargeOver, none.oilTop).all { it == null })
         assertEquals(emptySet<String>(), none.told)
     }
 

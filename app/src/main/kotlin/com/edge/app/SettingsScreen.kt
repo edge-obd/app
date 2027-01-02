@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -33,14 +35,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,7 +74,6 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
         Brand()
         CarChoice(settings, live, actions)
         UnitChoice(settings)
-        DimCard(settings)
         ConnectionChoice(settings, live, adapter, actions)
         Card {
             Heading(Signs.RECORD, "Recording", if (recording) (if (live.state.phase == Phase.RECORDING) "Running" else "Looking for the car") else if (live.resting) "Asleep until the car drives" else if (adapter == AdapterStatus.READY) "Ready to start" else "Starts by itself when the adapter is plugged in", Ink.good, off = !recording && !auto)
@@ -94,7 +99,6 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
                 if (it) UploadJob.schedule(context, now = true)
             }
         }
-        DashcamSoon()
         Card {
             Heading(Signs.PLAY, "Demo", "A simulated car, to try the pages", Ink.good, off = !live.demo) {
                 if (live.demo) Quiet("Stop demo", onClick = actions::stopDemo) else Quiet("Start demo", enabled = !recording, onClick = actions::startDemo)
@@ -114,13 +118,27 @@ fun SettingsScreen(live: Runner.Live, adapter: AdapterStatus, actions: Actions) 
                 Quiet("Notifications", onClick = actions::askNotifications)
             }
         }
-        ShareSettings(settings, actions)
         UploadSettings(settings)
         UpdateCard(settings)
         ShareApp()
         GuideCard()
         PapersCard()
+        Advanced {
+            DimCard(settings)
+            DashcamSoon()
+            ShareSettings(settings, actions)
+        }
     }
+}
+
+/** What few owners change, out of the way until it is opened. The owner's wish of 2027-01-01. */
+@Composable
+internal fun ColumnScope.Advanced(start: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(start) }
+    Card(modifier = Modifier.clickable(role = Role.Button) { open = !open }.semantics(mergeDescendants = true) { stateDescription = if (open) "Open" else "Closed" }) {
+        Heading(Signs.COG, "Advanced", "Dim at night, dashcam, share with my laptop") { Icon(Signs.DOWN, null, Modifier.size(22.dp).rotate(if (open) 180f else 0f), tint = Ink.dim) }
+    }
+    if (open) content()
 }
 
 @Composable

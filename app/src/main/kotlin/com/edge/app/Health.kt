@@ -165,7 +165,7 @@ fun standingOf(trips: List<TripSummary>, plug: List<PlugReading>): List<PlugRead
 }
 
 /** What is null is left out. */
-internal fun keptNotes(notes: TurboNotes): JSONObject = JSONObject().put("cold", notes.coldStart).put("misfires", notes.misfires?.let { JSONArray(it) }).put("misfiresCold", notes.misfiresCold?.let { JSONArray(it) })
+internal fun keptNotes(notes: TurboNotes): JSONObject = JSONObject().put("cold", notes.coldStart).put("misfires", notes.misfires?.let { JSONArray(it) }).put("misfiresCold", notes.misfiresCold?.let { JSONArray(it) }).put("misfiresHard", notes.misfiresHard?.let { JSONArray(it) }).put("misfiresCool", notes.misfiresCool?.let { JSONArray(it) })
     .put("fuelFrom", notes.fuelFrom).put("fuelTo", notes.fuelTo).put("octane", notes.octane).put("knocks", notes.knocks)
     .put("chargeOver", notes.chargeOver).put("oilTop", notes.oilTop).put("told", JSONArray(notes.told.sorted()))
 
@@ -173,7 +173,7 @@ internal fun notesOf(kept: JSONObject): TurboNotes {
     fun number(name: String) = if (kept.has(name)) kept.getDouble(name) else null
     fun counts(name: String) = kept.optJSONArray(name)?.let { all -> List(all.length()) { all.getInt(it) } }
     return TurboNotes(
-        if (kept.has("cold")) kept.getBoolean("cold") else null, counts("misfires"), counts("misfiresCold"), number("fuelFrom"), number("fuelTo"), number("octane"),
+        if (kept.has("cold")) kept.getBoolean("cold") else null, counts("misfires"), counts("misfiresCold"), counts("misfiresHard"), counts("misfiresCool"), number("fuelFrom"), number("fuelTo"), number("octane"),
         number("knocks")?.toInt(), number("chargeOver"), number("oilTop"), kept.getJSONArray("told").let { all -> (0 until all.length()).mapTo(HashSet()) { all.getString(it) } },
     )
 }
@@ -231,6 +231,6 @@ class Health(private val store: TripStore, private val cache: File) {
 
     private companion object {
         /** A new number here makes every trip be read again. */
-        const val KEPT = ".health4.json"
+        const val KEPT = ".health5.json"
     }
 }

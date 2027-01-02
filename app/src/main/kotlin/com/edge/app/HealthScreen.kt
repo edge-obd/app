@@ -102,8 +102,12 @@ fun HealthView(car: CarProfile, trips: List<TripSummary>, log: ServiceLog, book:
     val wear = remember(trends, eco) { wearOf(trends, eco) }
     // Brakes, tires and filters tell nothing: only the mileage of what the owner entered can stand for them.
     val byMiles = remember(changes, trips) { log.services.mapNotNull { service -> usedOf(service, miles?.miles, now)?.let { service.name to it } } }
+    val cylinders = remember(trips) { cylindersOf(trips) }
+    val (plugs, coils) = remember(changes, trips) { listOf("plug", "coil").map { usedOf(log.services, it, miles?.miles, now) } }
     Page {
         first()
+        // Three trips without a count: this car does not tell it.
+        if (car.ecoBoost && BY_CYLINDER in car.columnsByHeader && (cylinders != null || trips.count { it.notes != null } < TIMES)) EngineCard(car, cylinders, plugs, coils)
         if (wear.isNotEmpty() || byMiles.isNotEmpty()) WearCard(wear, byMiles)
         if (eco.isNotEmpty()) EcoBoostCard(eco)
         if (said != null) AnalysisOverTrips(said, demo)
@@ -222,7 +226,7 @@ private fun EcoRow(line: EcoLine) {
     }
 }
 
-private fun colourOf(state: EcoState): Color = when (state) {
+internal fun colourOf(state: EcoState): Color = when (state) {
     EcoState.LOOK -> Ink.over
     EcoState.WATCH -> Ink.watch
     EcoState.FINE -> Ink.good

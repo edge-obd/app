@@ -333,6 +333,20 @@ class ScreenPictureTest {
         }
     }
 
+    /** SIMULATED counts: one cylinder far ahead, the next to watch, all quiet, and nothing counted yet. */
+    @Test fun theEngineCutOpen() {
+        fun check(vararg trips: List<Int>, hard: List<Int>? = null) = cylindersOf(trips.mapIndexed { i, one -> TripSummary("Edge_USB_%02d".format(i), null, 20.0, null, emptyMap(), null, null, TurboNotes(false, one, null, hard, hard?.map { it * 2 / 3 })) })
+        val few = listOf(1, 1, 1, 0)
+        for ((name, car, found) in listOf(
+            Triple("look", Cars.EDGE, check(few, listOf(0, 1, 9, 0), few, listOf(0, 1, 7, 0), few, listOf(0, 0, 20, 2), hard = listOf(0, 0, 6, 0))),
+            Triple("watch", Cars.ECO15T3, check(listOf(1, 0, 1), listOf(0, 14, 1))),
+            Triple("calm", Cars.EDGE, check(*Array(8) { few })), Triple("none", Cars.EDGE, null),
+            Triple("six", Cars.ALL.first { it.ecoBoost && it.cylinders == 6 }, check(*Array(6) { listOf(0, 1, 0, 1, 4, 0) })),
+        )) page("engine-$name", "w360dp-h760dp-xhdpi") { Page { EngineCard(car, found, if (name == "look" || name == "six") .28f else null) } }
+        page("settings-advanced", "w360dp-h700dp-xhdpi") { Page { Advanced(start = true) { DimCard(AppSettings(LocalContext.current)); DashcamSoon() } } }
+        assertTrue(said.keys.any { it.startsWith("Dim at night") })
+    }
+
     @Test fun settingsScreen() {
         RuntimeEnvironment.setQualifiers("w360dp-h2600dp-xhdpi")
         val screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()

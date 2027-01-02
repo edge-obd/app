@@ -62,6 +62,10 @@ class TurboNotes(
     val misfires: List<Int>? = null,
     /** The same until the engine was warm, on a cold start only. */
     val misfiresCold: List<Int>? = null,
+    /** Those with much boost in the seconds before the car counted them. Null in what was kept before 0.11.10 from an archived trip. */
+    val misfiresHard: List<Int>? = null,
+    /** Of [misfiresHard] those with cool charge air, under [COOL_AIR]. Null when no charge air was told. */
+    val misfiresCool: List<Int>? = null,
     /** Fuel level in the first and the last minute, in percent. */
     val fuelFrom: Double? = null,
     val fuelTo: Double? = null,
@@ -83,8 +87,11 @@ private const val OIL_HEAT = "EOT (°C)"
 private const val FUEL_LEVEL = "FUEL_LEVEL (%)"
 private const val OCTANE = "OCTADJ (ratio)"
 private const val CHARGE_AIR = "CHARGETEMP (°C)"
+
+/** Cool air is denser: more of it gets into the cylinder, and the spark has a harder time. °C after the intercooler. */
+internal const val COOL_AIR = 20.0
 private const val MISSES = "MISSES (count)"
-private const val BY_CYLINDER = "MISSES_CYL1 (count)"
+internal const val BY_CYLINDER = "MISSES_CYL1 (count)"
 private const val KNOCKS = "KNOCK_CYL1 (count)"
 internal val ASKED = listOf(COOLANT, TRIM, BOOST_WANTED, RAIL_WANTED, FLUID, OIL_HEAT, FUEL_LEVEL, OCTANE, CHARGE_AIR, MISSES, BY_CYLINDER, KNOCKS)
 
@@ -93,11 +100,14 @@ private class Added {
     private var last: Double? = null
     private var sum = 0.0
 
-    fun add(count: Double?) {
-        if (count == null) return
+    /** How much was added just now. */
+    fun add(count: Double?): Double {
+        if (count == null) return 0.0
         val before = last
-        if (before != null) sum += if (count >= before) count - before else count
+        val more = if (before == null) 0.0 else if (count >= before) count - before else count
+        sum += more
         last = count
+        return more
     }
 
     val value: Int? get() = if (last == null) null else sum.toInt()
@@ -110,6 +120,12 @@ internal class TurboReader(cylinders: Int, private val warmFrom: Double) {
     private val knocksOf = (1..cylinders).map { "KNOCK_CYL$it (count)" }
     private val misses = missesOf.map { Added() }
     private val early = missesOf.map { Added() }
+    private val hard = DoubleArray(cylinders)
+    private val cool = DoubleArray(cylinders)
+    private var coolPull = false
+    private var chargeTold = false
+    private var boosted: Double? = null
+    private var pressure = false
     private val knocks = knocksOf.map { Added() }
     private val level = ArrayList<Double>()
     private var second = -1L
@@ -125,9 +141,21 @@ internal class TurboReader(cylinders: Int, private val warmFrom: Double) {
             if (firstCoolant == null) firstCoolant = coolant
             if (coolant >= warmFrom) warm = true
         }
+        val charge = read(CHARGE_AIR)
+        if (charge != null) chargeTold = true
+        read("MAP (kPa)")?.let {
+            pressure = true
+            if (it >= HARD_KPA) {
+                boosted = time
+                coolPull = charge != null && charge < COOL_AIR
+            }
+        }
+        val pulled = boosted?.let { time - it <= COUNTED_AFTER_S } == true
         missesOf.forEachIndexed { i, name ->
             val count = read(name)
-            misses[i].add(count)
+            val more = misses[i].add(count)
+            if (pulled) hard[i] += more
+            if (pulled && coolPull) cool[i] += more
             if (!warm) early[i].add(count)
         }
         knocksOf.forEachIndexed { i, name -> knocks[i].add(read(name)) }
@@ -138,7 +166,6 @@ internal class TurboReader(cylinders: Int, private val warmFrom: Double) {
             for (name in ASKED) if (name !in told && read(name) != null) told += name
             read(FUEL_LEVEL)?.let(level::add)
         }
-        val charge = read(CHARGE_AIR)
         val outside = read("AAT (°C)")
         if (warm && charge != null && outside != null && kmh != null && kmh >= AT_SPEED_KMH) {
             over += (charge - outside) * step
@@ -149,7 +176,8 @@ internal class TurboReader(cylinders: Int, private val warmFrom: Double) {
     fun notes(): TurboNotes {
         val cold = firstCoolant?.let { it <= COLD_START }
         return TurboNotes(
-            cold, all(misses), if (cold == true) all(early) else null,
+            cold, all(misses), if (cold == true) all(early) else null, if (pressure && all(misses) != null) hard.map { it.toInt() } else null,
+            if (pressure && chargeTold && all(misses) != null) cool.map { it.toInt() } else null,
             if (level.isEmpty()) null else middle(level.take(MINUTE)), if (level.isEmpty()) null else middle(level.takeLast(MINUTE)),
             octane, knocks.mapNotNull { it.value }.takeIf { it.isNotEmpty() }?.sum(), if (overSeconds >= ENOUGH_S) over / overSeconds else null, oil, told,
         )
@@ -163,6 +191,12 @@ internal class TurboReader(cylinders: Int, private val warmFrom: Double) {
         const val AT_SPEED_KMH = 60.0
         const val ENOUGH_S = 20.0
         const val MINUTE = 60
+
+        /** About 7 PSI of boost. */
+        const val HARD_KPA = 150.0
+
+        /** The car is asked for each count every 20 seconds or so. */
+        const val COUNTED_AFTER_S = 25.0
     }
 }
 
@@ -218,23 +252,27 @@ private fun oddTank(tanks: List<List<TripSummary>>, metric: Metric): OddTank? {
 }
 
 /** Most misfires in one cylinder: [its] of [all]. */
-private class Gathered(val cylinder: Int, val its: Int, val all: Int)
+internal class Gathered(val cylinder: Int, val its: Int, val all: Int)
 
 private const val FEWEST_MISFIRES = 5
 private const val MOST_OF_THEM = .7
-private const val TIMES = 3
+internal const val TIMES = 3
+internal const val NEWEST_TRIPS = 6
 
 /** One odd drive means nothing: the same cylinder has to lead on at least three. */
-private fun gathered(trips: List<List<Int>>): Gathered? {
+internal fun gathered(trips: List<List<Int>>): Gathered? {
     val sums = sumOf(trips)
     val all = sums.sum()
     val its = sums.maxOrNull() ?: return null
     val place = sums.indexOf(its)
-    val led = trips.count { one -> one.getOrElse(place) { 0 }.let { it > 0 && it == one.max() } }
+    val led = trips.count { leads(it, place) }
     return if (all >= FEWEST_MISFIRES && its >= MOST_OF_THEM * all && led >= TIMES) Gathered(place + 1, its, all) else null
 }
 
-private fun sumOf(trips: List<List<Int>>): List<Int> = (0 until (trips.maxOfOrNull { it.size } ?: 0)).map { i -> trips.sumOf { it.getOrElse(i) { 0 } } }
+/** Has the cylinder at [place] more misfires on this trip than every other one? A tie leads nobody. */
+internal fun leads(trip: List<Int>, place: Int): Boolean = trip.getOrElse(place) { 0 } > (trip.filterIndexed { i, _ -> i != place }.maxOrNull() ?: 0)
+
+internal fun sumOf(trips: List<List<Int>>): List<Int> = (0 until (trips.maxOfOrNull { it.size } ?: 0)).map { i -> trips.sumOf { it.getOrElse(i) { 0 } } }
 
 private fun counted(count: Int) = if (count == 1) "1 trip" else "$count trips"
 
@@ -322,15 +360,18 @@ private class EcoCheck(private val car: CarProfile, private val trips: List<Trip
         }
         val afterCold = gathered(cold)
         val any = gathered(newest)
+        val ahead = cylindersOf(trips)
+        val worst = ahead?.worst
         val state = when {
-            afterCold != null || rate != null && rate >= MISFIRES_LOOK -> EcoState.LOOK
-            any != null || worse(Metric.MISFIRE_RATE) -> EcoState.WATCH
+            afterCold != null || worst?.state == EcoState.LOOK || rate != null && rate >= MISFIRES_LOOK -> EcoState.LOOK
+            any != null || worst != null || worse(Metric.MISFIRE_RATE) -> EcoState.WATCH
             count >= TRIPS_FOR_TREND -> EcoState.FINE
             else -> EcoState.FEW
         }
         val text = when {
             afterCold != null -> "Cylinder ${afterCold.cylinder} has ${afterCold.its} of ${afterCold.all} misfires of the last ${cold.size} cold starts."
             any != null -> "Cylinder ${any.cylinder} has ${any.its} of ${any.all} misfires of the last ${counted(newest.size)}."
+            worst != null -> "Cylinder ${worst.number} has ${worst.misfires} of ${ahead.sum} misfires of the last ${counted(ahead.trips)}."
             newest.isNotEmpty() -> "By cylinder on the last ${counted(newest.size)}: ${sumOf(newest).joinToString()}."
             else -> "${moved(trend!!)} per 1000 turns. Which cylinder is not told."
         }
@@ -449,7 +490,6 @@ private class EcoCheck(private val car: CarProfile, private val trips: List<Trip
     }
 
     private companion object {
-        const val NEWEST_TRIPS = 6
         const val TEN_DRIVES = 10
 
         /** In percent under the target. Ford sets a fault at about 25. */

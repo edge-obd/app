@@ -71,6 +71,69 @@ class EcoBoostTest {
         assertTrue(EcoTopic.MISFIRES.first.startsWith("coolant level with the engine cold"))
     }
 
+    private fun counted(vararg trips: List<Int>, hard: List<Int>? = null, cold: Boolean = false) =
+        trips.mapIndexed { i, counts -> trip(i, notes = TurboNotes(cold, counts, counts.takeIf { cold }, hard, told = told)) }
+
+    @Test fun `the engine points at a cylinder only when it is far ahead`() {
+        val few = listOf(1, 1, 1, 0)
+        fun states(vararg trips: List<Int>) = cylindersOf(counted(*trips))!!.all.map { it.state }
+        val calm = List(4) { EcoState.FINE }
+        assertEquals(null, cylindersOf(listOf(trip(0), trip(1, notes = TurboNotes()))))
+        assertEquals("too few trips", List(4) { EcoState.FEW }, states(few, few))
+        assertEquals("a few everywhere", calm, states(*Array(10) { few }))
+        assertEquals("twice as many is not far ahead", calm, states(*Array(10) { listOf(2, 4, 2, 2) }))
+        // One hard pull, and two small trips on which the same one leads.
+        val one = listOf(0, 1, 72, 2)
+        assertEquals("one trip alone: watch", EcoState.WATCH, states(few, few, few, few, few, one)[2])
+        val led = arrayOf(few, listOf(0, 1, 3, 0), few, listOf(0, 1, 2, 0), few, one)
+        assertEquals(listOf(EcoState.FINE, EcoState.FINE, EcoState.LOOK, EcoState.FINE), states(*led))
+        assertEquals("gone from the newest ten: quiet again", calm, states(*led, *Array(10) { few }))
+        assertEquals("a tie leads nobody", listOf(false, false, true), listOf(few, listOf(0, 2, 2, 0), one).map { leads(it, 2) })
+        // The line of the check says the same.
+        val line = line(EcoTopic.MISFIRES, counted(*led))
+        assertEquals(EcoState.LOOK, line.state)
+        assertEquals("Cylinder 3 has 80 of 91 misfires of the last 6 trips.", line.text)
+        for (car in Cars.ALL.filter { it.ecoBoost }) assertEquals(car.name, 2, cylindersOf(demoTrips(car, 0))?.worst?.number)
+    }
+
+    @Test fun `the words follow when it misses`() {
+        val led = arrayOf(listOf(0, 0, 4, 0), listOf(0, 0, 4, 0), listOf(0, 0, 4, 0))
+        fun words(hard: List<Int>?, cold: Boolean) = cylindersOf(counted(*led, hard = hard, cold = cold))!!.let { wordsFor(it.worst!!, it.trips) }
+        assertEquals("Cylinder 3: 12 misfires on the last 3 trips. 9 of them in hard pulls.", words(listOf(0, 0, 3, 0), false)[0])
+        assertTrue(words(null, true).let { "12 of them after a cold start" in it[0] && "coolant level" in it[1] })
+        assertEquals("Cylinder 3: 12 misfires on the last 3 trips.", words(listOf(0, 0, 1, 0), false)[0])
+        val quiet = cylindersOf(counted(*Array(6) { listOf(1, 1, 1, 1) }))!!
+        assertEquals(listOf("Cylinder 1: 6 misfires on the last 6 trips. Nothing unusual."), wordsFor(quiet.all[0], quiet.trips))
+    }
+
+    @Test fun `the life of a plug is what is left of its interval unless its cylinder misfires`() {
+        fun life(state: EcoState, used: Float?) = lifeOf(OneCylinder(1, 0, null, null, 0, state), used).let { it.text to it.left }
+        assertEquals("misfires come before a new plug", "check" to null, life(EcoState.LOOK, .1f))
+        assertEquals("watch" to null, life(EcoState.WATCH, .1f))
+        assertEquals("75 %" to .75f, life(EcoState.FINE, .25f))
+        assertEquals("due" to 0f, life(EcoState.FINE, 1.2f))
+        assertEquals("nothing entered", "ok" to null, life(EcoState.FINE, null))
+        assertEquals("too few trips", "?" to null, life(EcoState.FEW, null))
+        val all = listOf(Service("Spark plugs", 100_000.0, null, 60_000.0, null), Service("Engine oil", 110_000.0, null, 5000.0, null), Service("Coils", null, null, null, null))
+        assertEquals(.25f, usedOf(all, "plug", 115_000.0, 0))
+        assertEquals("no interval", null, usedOf(all, "coil", 115_000.0, 0))
+    }
+
+    @Test fun `misfires right after much boost are told apart`() {
+        val reader = TurboReader(4, 70.0)
+        for (t in 0..200) {
+            val now = mapOf("MAP (kPa)" to if (t in 50..55) 190.0 else 60.0, "CHARGETEMP (°C)" to if (t in 50..55) 15.0 else 30.0, "MISSES_CYL3 (count)" to if (t < 70) 5.0 else if (t < 150) 12.0 else 14.0)
+            reader.add(t.toDouble(), 1.0, 90.0, 80.0) { name -> now[name] ?: if (name.startsWith("MISSES_CYL")) 0.0 else null }
+        }
+        assertEquals(listOf(0, 0, 9, 0), reader.notes().misfires)
+        assertEquals("the later two came long after it", listOf(0, 0, 7, 0), reader.notes().misfiresHard)
+        assertEquals("the pull had cool air", listOf(0, 0, 7, 0), reader.notes().misfiresCool)
+        val silent = TurboReader(4, 70.0)
+        for (t in 0..9) silent.add(t.toDouble(), 1.0, 90.0, 80.0) { name -> if (name.startsWith("MISSES_CYL")) 0.0 else null }
+        assertEquals("no pressure told", null, silent.notes().misfiresHard)
+        assertEquals("no charge air told", null, silent.notes().misfiresCool)
+    }
+
     /** Two or more trips on each tank: how trim and octane adjustment were on it. */
     private fun tanks(vararg tanks: Pair<Double, Double>, each: Int = 3) = tanks.flatMapIndexed { tank, (trim, octane) ->
         (0 until each).map { i ->

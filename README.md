@@ -75,7 +75,7 @@ Blue is cold or has no limit, green is right, yellow is a warning, red means act
 | Drive | the gauges, chosen for your car. While the car moves this is the only page |
 | Readings | live graphs of readings that belong together |
 | Trips | what stood out on each drive, all graphs on one timeline. Dashcam: coming soon |
-| Health | wear of the parts, trends, the battery of the parked car, and what service is due |
+| Health | which cylinder misfires most, wear of the parts, trends, the battery of the parked car, and what service is due |
 | Codes | trouble codes in plain words, where to look first, and how each one ended: still there, went away by itself, or cleared |
 | Settings | car, adapter, units, recording, sharing, and the demo |
 

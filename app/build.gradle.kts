@@ -9,7 +9,7 @@ plugins {
 android {
     namespace = "com.edge.app"
     compileSdk = 35
-    defaultConfig { applicationId = "com.edge.drive"; minSdk = 26; targetSdk = 35; versionCode = 71; versionName = "0.11.9" }
+    defaultConfig { applicationId = "com.edge.drive"; minSdk = 26; targetSdk = 35; versionCode = 72; versionName = "0.11.10" }
     buildFeatures { compose = true }
     // The one to use on the phone: a debug build draws several times slower. Signed with the computer's own debug key,
     // so either can be installed over the other. A phone that got it from another laptop must uninstall first (export trips before).

@@ -262,6 +262,8 @@ It goes out with your own account. **Look at the video first:** it may show face
 
 The newest trips are compared with the first ones of the same car.
 
+- **Engine health alert**, on EcoBoost cars that count misfires by cylinder: a bar over each cylinder shows its misfires on the last 10 trips, and how many came in hard pulls, with cool intake air (under 20 °C, 68 °F) or not. When one cylinder misfires far more than the others, its coil and spark plug light up, and the card says where to look first. Tap a cylinder for its numbers. The Ford® Edge 2.0L is shown as you see it from the front bumper with the hood up: cylinder 1 on the left, passenger side. It does not say which part is the cause.
+- **Plug and coil** under each cylinder: no car tells the wear of these parts. *check* and *watch* come from the misfires, *ok* means none gather there. A percentage is **an estimate**: what is left of the interval, when you add *Spark plugs* (or *Coils*) under *Service* with the miles of the change and the interval from the owner's manual.
 - **Wear of the parts:** how far the readings of each part have moved. More [below](#wear-of-the-parts).
 - **EcoBoost check**, on cars with an EcoBoost engine: what such an engine lives by, line by line, and what your trips say about it. More [below](#the-ecoboost-check).
 - **Service:** *Enter* the mileage, and *Add service* for what gets done on the car, with the interval from the owner's manual. The app says what is due. Afterwards tap *Done today*.
@@ -356,14 +358,13 @@ Only the engine computer is asked, not brakes, airbags or body. The app cannot c
 | Units | °F or °C, miles or kilometers |
 | Recording | start, stop, [*Auto drive*](#auto-drive), *Read the Ford®-only readings* and [*Ask the car less*](#how-much-the-car-is-asked) |
 | Demo | a [simulated car](#without-a-car), to try every page |
-| Dashcam | [coming soon](#dashcam) |
 | Phone | battery settings, and why the phone ended the app if it did |
-| Share with my laptop | for *Edge Trips*, a laptop program that is not published. Use *Copy all to folder* instead |
 | EDGE-OBD analysis | sends finished trips [to EDGE-OBD](#sharing-with-edge-obd), or [to a place of your own](#sending-trips-to-a-place-of-your-own) |
 | Share this app | the link to this project |
 | Tell me about new versions | looks for a [newer version](#new-versions) and asks you. Can be switched off |
 | Guide | every page in one picture with numbers, also offline, and *Report a problem* |
 | Terms and who made it | terms, privacy and security |
+| Advanced | *Dim at night*, *Dashcam* ([coming soon](#dashcam)) and *Share with my laptop*, which is for *Edge Trips*, a laptop program that is not published. Use *Copy all to folder* instead |
 
 A crossed-out sign on a card means that this part is off or not found.
 
