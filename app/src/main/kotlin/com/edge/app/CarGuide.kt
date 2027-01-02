@@ -79,6 +79,9 @@ class Limits(
     /** Either way from zero. Amber from 8 for long-term trim. The owner wanted more room before the red: 15, not 12. */
     val trimWatch: Double = 8.0,
     val trimOver: Double = 15.0,
+    /** How far below zero while the engine warms up, see [ColdEngine]. MEASURED on the Edge in 19 cool starts: never below -20 for longer than a second. ASSUMED for other cars. */
+    val trimColdWatch: Double = 20.0,
+    val trimColdOver: Double = 25.0,
     /** Converter slip while it is to hold, rpm. The same figures as in the check of a finished trip. */
     val slipWatch: Double = 100.0,
     val slipOver: Double = 200.0,

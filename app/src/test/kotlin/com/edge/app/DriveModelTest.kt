@@ -173,6 +173,42 @@ class DriveModelTest {
         assertEquals("but not at once", Level.NONE, after(-1.0, 22.0, 6).trimLevel)
     }
 
+    /** The owner's wish of 2027-01-01: a cold engine in the morning runs low on trim by design. */
+    @Test fun `a low trim is no warning while the engine warms up`() {
+        fun after(trim: Double, coolant: Double?, seconds: Int = 40, before: Double? = coolant): DriveView {
+            val model = DriveModel()
+            fun row(water: Double?) = recording(*listOfNotNull("0106" to trim, "0107" to 0.0, water?.let { "0105" to it }).toTypedArray())
+            model.add(row(before), 0.0)
+            for (t in 1 until seconds) model.add(row(coolant), t.toDouble())
+            return model.add(row(coolant), seconds.toDouble())
+        }
+        val cold = after(-13.0, 20.0)
+        assertEquals(Level.NONE, cold.trimLevel)
+        assertTrue(cold.trimWarmsUp)
+        assertEquals("as low as the Edge goes", Level.NONE, after(-19.0, 5.0).trimLevel)
+        assertEquals("lower than any cold start", Level.WATCH, after(-21.0, 20.0).trimLevel)
+        assertEquals("far too much fuel, cold or not", Level.OVER, after(-27.0, 20.0).trimLevel)
+        assertEquals("fuel added is not part of it", Level.WATCH, after(12.0, 20.0).trimLevel)
+        assertEquals(Level.OVER, after(22.0, 20.0).trimLevel)
+        assertFalse(after(12.0, 20.0).trimWarmsUp)
+        assertFalse("a little low needs no words", after(-4.0, 20.0).trimWarmsUp)
+        assertEquals("warm", Level.WATCH, after(-13.0, 85.0).trimLevel)
+        assertFalse(after(-13.0, 85.0).trimWarmsUp)
+        assertEquals("was warm already on this trip", Level.WATCH, after(-13.0, 60.0, before = 75.0).trimLevel)
+        assertEquals("nobody knows how warm it is", Level.WATCH, after(-13.0, null).trimLevel)
+    }
+
+    @Test fun `warming up ends by itself and begins anew with a trip`() {
+        val model = DriveModel()
+        fun at(t: Int, trip: String = "a") = model.add(recording("0106" to -13.0, "0107" to 0.0, "0105" to 40.0, trip = trip), t.toDouble())
+        for (t in 0..1200) assertEquals("$t s", Level.NONE, at(t).trimLevel)
+        for (t in 1201..1225) at(t)
+        assertEquals("20 minutes and still cold is no warm-up", Level.WATCH, at(1226).trimLevel)
+        for (t in 1227..1260) at(t, "b")
+        assertEquals(Level.NONE, at(1261, "b").trimLevel)
+        assertTrue(at(1262, "b").trimWarmsUp)
+    }
+
     @Test fun `the trim's yellow goes soon after it is back`() {
         val model = DriveModel()
         fun level(t: Int, trim: Double) = model.add(recording("0106" to 0.0, "0107" to trim), t.toDouble()).trimLevel

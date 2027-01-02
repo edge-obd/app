@@ -99,7 +99,7 @@ private fun general(what: Show): List<Pair<String, String>> = when (what) {
     )
     Show.SPARK -> listOf("Spark timing" to "Read from the car: how early the engine lights the fuel. It moves all the time. When the engine is about to knock, its computer takes some of it back.")
     Show.FUEL_TRIM -> listOf(
-        "Fuel trim" to "Read from the car: how much the engine corrects its fuel, the correction of this moment and the learned one together. Near zero is good. Short swings are normal.",
+        "Fuel trim" to "Read from the car: how much the engine corrects its fuel, the correction of this moment and the learned one together. Near zero is good. Short swings are normal. After a cold start it stays low until the engine is warm. That is normal too.",
         "Far out: look here first" to "Right: air that leaks in, the purge valve, fuel pressure.\nLeft: an injector that leaks.\nIf you smell fuel, do not drive.",
     )
     Show.FUEL_RAIL -> listOf("Fuel pressure" to "Read from the car. A hard pull needs the most. If it stays short of what is requested: fuel level, the pump in the tank, the high-pressure pump.")

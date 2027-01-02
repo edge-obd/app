@@ -36,6 +36,8 @@ data class DriveView(
     /** Short and long together, for engines with two banks of cylinders. */
     val trimBank2: Double? = null,
     val trimLevel: Level = Level.NONE,
+    /** The trim is low because the engine is warming up after a cool start, see [ColdEngine]. Said in words, not as a warning. */
+    val trimWarmsUp: Boolean = false,
     val volts: Double? = null,
     /** The car's own reading, good to hundredths. An adapter gives tenths. */
     val voltsFine: Boolean = false,
@@ -133,6 +135,14 @@ private const val ROW_GAP_S = 8.0 // Over Bluetooth rows came up to 5 s apart. W
 private const val TRIM_WATCH = 20.0
 private const val TRIM_OVER = 10.0
 
+/** Too much fuel taken away is normal while the engine is [cold]. Too much added is not, so that side keeps its limits. */
+internal fun Limits.trimLevel(trim: Double, cold: Boolean): Level {
+    val taken = cold && trim < 0
+    val watch = if (taken) maxOf(trimWatch, trimColdWatch) else trimWatch
+    val over = if (taken) maxOf(trimOver, trimColdOver) else trimOver
+    return if (abs(trim) >= over) Level.OVER else if (abs(trim) >= watch) Level.WATCH else Level.NONE
+}
+
 /** Where the warming up begins on the small dial, in degrees C. */
 private const val COLD_START = 10.0
 
@@ -161,6 +171,8 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
     private var voltsHold = ColourHold(VOLTS_HOLD_S, ROW_GAP_S, bridges = true, clearsAtOnce = true)
     private var trimHold = SlowHold(TRIM_WATCH, TRIM_OVER)
     private var trimSpan = Span(60.0)
+    private var coldEngine = ColdEngine()
+    private var coldHold = ColourHold(maxGapSeconds = ROW_GAP_S, bridges = true) // The trim swings, the words are to stand still.
     private var slipHold = ColourHold()
     private var movedAt: Double? = null
     private var coolantWarmUp = WarmUp(limits.coolantUsual, WarmUp.COOLANT)
@@ -222,7 +234,8 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
         val shortBank2 = state.reading("STFT2 (%)").value
         val longBank2 = state.reading("LTFT2 (%)").value
         val bank2 = if (shortBank2 != null && longBank2 != null) shortBank2 + longBank2 else null
-        val trim = if (trimShort != null && trimLong != null) maxOf(abs(trimShort + trimLong), abs(bank2 ?: 0.0)) else null
+        val trims = if (trimShort != null && trimLong != null) listOfNotNull(trimShort + trimLong, bank2) else null
+        val cold = coldEngine.add(now, coolant.value)
 
         val rpm = state.reading("RPM").value
         val running = (rpm ?: 0.0) > 0
@@ -277,9 +290,8 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
             trimLong = trimLong,
             trimLongRange = trimSpan.add(now, trimLong),
             trimBank2 = bank2,
-            trimLevel = trimHold.update(now, trim?.let {
-                if (it >= limits.trimOver) Level.OVER else if (it >= limits.trimWatch) Level.WATCH else Level.NONE
-            }),
+            trimLevel = trimHold.update(now, trims?.maxOf { limits.trimLevel(it, cold) }),
+            trimWarmsUp = coldHold.update(now, trims?.let { if (cold && it.min() <= -limits.trimWatch) Level.WATCH else Level.NONE }) != Level.NONE && cold,
             volts = volts,
             voltsFine = state.reading("VPWR (V)").value != null,
             voltsLevel = voltsLevel,
@@ -344,6 +356,8 @@ class DriveModel(guide: CarGuide = Guides.EDGE, private val ring: Double = Past.
         voltsHold = ColourHold(VOLTS_HOLD_S, ROW_GAP_S, bridges = true, clearsAtOnce = true)
         trimHold = SlowHold(TRIM_WATCH, TRIM_OVER)
         trimSpan = Span(60.0)
+        coldEngine = ColdEngine()
+        coldHold = ColourHold(maxGapSeconds = ROW_GAP_S, bridges = true)
         slipHold = ColourHold()
         gearHold = ColourHold()
         misfireRate = MisfireRate(cylinders, stays)

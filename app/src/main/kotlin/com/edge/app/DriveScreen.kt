@@ -201,7 +201,11 @@ private fun WarningBeside(warning: Warning, all: List<Round>, own: Int, pageWide
         val high = maxOf(with(density) { both.sumOf { it.height }.toDp() }.value, WARNING_SIGN.value)
         Triple(spotFor(wide, high, all[own], all - all[own], pageWide, pageHigh), wide, high)
     }
-    val colour = if (warning.level == Level.OVER) Ink.over else Ink.watch
+    val colour = when (warning.level) {
+        Level.OVER -> Ink.over
+        Level.WATCH -> Ink.watch
+        Level.NONE -> Ink.text // Words only, such as a cold engine that warms up.
+    }
     Row(
         Modifier.offset((spot.x - wide * spot.scale / 2).dp, (spot.y - high * spot.scale / 2).dp).requiredSize((wide * spot.scale).dp, (high * spot.scale).dp)
             .spinsLevel("warning $own").semantics(mergeDescendants = true) {},
@@ -380,13 +384,16 @@ internal val Bare = staticCompositionLocalOf { false }
 
 private class Warning(val text: String, val level: Level, val sign: ImageVector = Signs.WARNING)
 
+private const val WARMS_UP = "Warming up"
+
 /** What is wrong with the readings of a shared dial. */
 private fun warningAt(what: Show, d: DriveView): Warning {
     fun high(name: String, level: Level, sign: ImageVector) = Warning(warning(level, "HIGH").let { if (it.isEmpty()) "" else "$name $it" }, level, sign)
     return when (what) {
         Show.TEMPERATURES -> Warning(temperatureWarning(d), maxOf(d.coolantLevel, d.transLevel), Signs.THERMO)
         Show.SLIP_AND_BOOST -> high("Slip", d.slipLevel, Signs.COG)
-        Show.FUEL -> high(if (d.bank2Leads) "Trim bank 2" else "Trim", d.trimLevel, Signs.FUEL)
+        Show.FUEL -> if (d.trimLevel == Level.NONE && d.trimWarmsUp) Warning(WARMS_UP, Level.NONE, Signs.THERMO)
+        else high(if (d.bank2Leads) "Trim bank 2" else "Trim", d.trimLevel, Signs.FUEL)
         else -> Warning("", Level.NONE) // The others say it below their dial.
     }
 }
@@ -471,7 +478,8 @@ internal fun CarDial(what: Show, d: DriveView, guide: CarGuide, place: Modifier)
 }
 
 private fun trimParts(d: DriveView) =
-    if (d.trimBank2 != null) "bank 2 ${show(d.trimBank2, signed = true)}"
+    if (d.trimLevel == Level.NONE && d.trimWarmsUp) "warming up"
+    else if (d.trimBank2 != null) "bank 2 ${show(d.trimBank2, signed = true)}"
     else "short ${show(d.trimShort, signed = true)}, long ${show(d.trimLong, signed = true)}"
 
 /** The color also comes in words, and only when something is wrong: the owner wants no other explanations at the dials. */

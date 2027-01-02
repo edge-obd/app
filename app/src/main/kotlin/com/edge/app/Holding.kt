@@ -9,7 +9,7 @@ enum class Part(internal val told: (DriveView) -> Boolean, internal val from: Dr
     BOOST({ it.boost != null }, { copy(boost = it.boost, boostAtTurbo = it.boostAtTurbo) }),
     BOOST_ASKED({ it.boostTarget != null }, { copy(boostTarget = it.boostTarget, boostSeconds = it.boostSeconds) }),
     BOOST_MARKS({ it.boostMost != null }, { copy(boostMost = it.boostMost) }),
-    TRIM({ it.trimTotal != null }, { copy(trimShort = it.trimShort, trimLong = it.trimLong, trimLongRange = trimLongRange ?: it.trimLongRange, trimLevel = maxOf(trimLevel, it.trimLevel)) }),
+    TRIM({ it.trimTotal != null }, { copy(trimShort = it.trimShort, trimLong = it.trimLong, trimLongRange = trimLongRange ?: it.trimLongRange, trimLevel = maxOf(trimLevel, it.trimLevel), trimWarmsUp = trimWarmsUp || it.trimWarmsUp) }),
     TRIM_2({ it.trimBank2 != null }, { copy(trimBank2 = it.trimBank2) }),
     VOLTS({ it.volts != null }, { copy(volts = it.volts, voltsFine = it.voltsFine, voltsLevel = maxOf(voltsLevel, it.voltsLevel)) }),
     RAIL({ it.rail.value != null }, { copy(rail = it.rail) }),

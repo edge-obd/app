@@ -32,6 +32,32 @@ internal class WarmUp(private val warm: ClosedFloatingPointRange<Double>, privat
     }
 }
 
+/**
+ * The engine is still warming up after a cool start. It then runs in a way of its own: MEASURED on the Edge, cold and idling: 1240 instead of 750
+ * turns, the spark 16 degrees late to heat the catalyst, the purge valve shut, and a fuel trim of -9 to -11 % where a warm engine has -3 %.
+ * Over once the coolant was at [WARM], for the whole trip. Also over after [LONGEST]: an engine that never gets warm is no longer a warm-up.
+ * The longest one seen took 12 minutes, idling at 0 degrees C.
+ */
+internal class ColdEngine {
+    private var since: Double? = null
+    private var over = false
+
+    /** True while it lasts. Without a coolant temperature nobody knows, so the usual limits count. */
+    fun add(now: Double, coolant: Double?): Boolean {
+        if (coolant != null) {
+            if (coolant >= WARM) over = true else if (since == null) since = now
+        }
+        val began = since ?: return false
+        if (now - began > LONGEST) over = true
+        return !over
+    }
+
+    companion object {
+        const val WARM = 70.0
+        const val LONGEST = 1200.0
+    }
+}
+
 /** In the unit of the dial. A target from the car comes first, then what the car is doing, then what is usual for most cars. */
 internal fun expected(what: Show, d: DriveView): ClosedFloatingPointRange<Double>? {
     fun only(value: Double?) = value?.let { it..it }
